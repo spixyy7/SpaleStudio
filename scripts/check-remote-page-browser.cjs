@@ -101,8 +101,8 @@ void inBrowser({ name: 'remote-page', port: 5292, module: module_, viewport: [12
   await check('And SpaleChat only: no head of that computer above it', `!document.querySelector('.rst .rst-hd')`);
   await shot('chat', '.rst');
   await evaluate(`__fixture.page.getState().go({kind:'new',what:'swarm'});true`);
-  await settle(`!!document.querySelector('.rst-form')`);
-  await shot('new-swarm', '.rst');
+  await settle(`!!document.querySelector('.rst-swarm')`);
+  await check('Its Swarms are a page of their own, SpaleSwarm itself', `(()=>{const n=document.querySelector('.rst-swarm');return (n?.tagName==='IFRAME'&&n.getAttribute('src')==='./there.html'&&n.spaleThere?.name==='Harbour'&&n.spaleThere.pick()==='new'&&n.getBoundingClientRect().width>900)||String(n?.outerHTML)})()`);
   await evaluate(press(button('.rst-views', 'Terminals')));
   await evaluate(press(`document.querySelector('.rst-crumbs button')`));
   await settle(`[...document.querySelectorAll('.rst-tile')].some(n=>n.textContent.includes('Sol'))`);

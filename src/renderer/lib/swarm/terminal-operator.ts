@@ -44,6 +44,10 @@ export function clearSwarmTerminalReconnect(context: SwarmTerminalOperatorContex
   const slot = slotFor(context); slot.reconnectArchiveId = undefined;
   slot.draft.status = 'Conversation connected. Press Enter to send your message.'; notify(slot);
 }
+export function holdSwarmTerminalDraft(context: SwarmTerminalOperatorContext, status: string, reconnectArchiveId?: string): void {
+  const slot = slotFor(context); slot.reconnectArchiveId = reconnectArchiveId;
+  slot.draft.status = status; slot.draft.sending = false; notify(slot);
+}
 export function subscribeSwarmTerminalDraft(context: SwarmTerminalOperatorContext, onChange: () => void): () => void {
   const slot = slotFor(context); slot.listeners.add(onChange); return () => { slot.listeners.delete(onChange); };
 }

@@ -34,9 +34,14 @@ const FAST_SCREENS = 8;
 /** Below this nobody can read it: the tile scrolls sideways instead. */
 const SMALLEST_LETTERS = 7;
 
-const LiveTerminal: React.FC<{ computer: string; sessionId: string; cliId: string | null; call: Call; focused: boolean; fast: boolean; onError: (text: string) => void; onLive: (live: boolean) => void }> = ({
-  computer, sessionId, cliId, call, focused, fast, onError, onLive,
+export const LiveTerminal: React.FC<{
+  computer: string; sessionId: string; cliId: string | null; call: Call; focused: boolean; fast: boolean; onError: (text: string) => void; onLive: (live: boolean) => void;
+  onTerm?: (term: Terminal) => () => void; onInput?: (data: string, term: Terminal) => boolean; saved?: () => Promise<{ screen: string; cols?: number; rows?: number }>;
+}> = ({
+  computer, sessionId, cliId, call, focused, fast, onError, onLive, onTerm, onInput, saved,
 }) => {
+  const ports = useRef({ onTerm, onInput, saved });
+  ports.current = { onTerm, onInput, saved };
   const box = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const theme = useThemeStore((state) => state.resolved);
@@ -55,6 +60,7 @@ const LiveTerminal: React.FC<{ computer: string; sessionId: string; cliId: strin
     termRef.current = term;
     term.open(el);
     const releaseHold = holdUnmeasuredScroll(term, el);
+    const releaseTerm = ports.current.onTerm?.(term);
     let webgl: TerminalWebgl | null = null;
     if (fast) { try { webgl = attachTerminalWebgl(term, () => { webgl = null; }); } catch { webgl = null; } }
     const quiet = () => true;
@@ -91,7 +97,7 @@ const LiveTerminal: React.FC<{ computer: string; sessionId: string; cliId: strin
 
     let started = false;
     const key = `${computer}:${sessionId}`;
-    screenListeners.set(key, (event) => {
+    const show = (event: ScreenEvent) => {
       if (event.kind === 'terminal') {
         started = true;
         term.reset();
@@ -103,7 +109,8 @@ const LiveTerminal: React.FC<{ computer: string; sessionId: string; cliId: strin
         resize(event.cols, event.rows);
         if (event.data) term.write(event.data);
       }
-    });
+    };
+    screenListeners.set(key, show);
 
     let pending = '';
     let sending = false;
@@ -116,17 +123,26 @@ const LiveTerminal: React.FC<{ computer: string; sessionId: string; cliId: strin
     };
     const type = (data: string) => {
       if (data === '\u001b[I' || data === '\u001b[O') return;
+      if (ports.current.onInput?.(data, term) || ports.current.saved) return;
       pending += data;
       void flush();
     };
     const input = [term.onData(type), term.onBinary(type)];
 
-    void call('terminal.watch', { sessionId }).catch((failure) => onError(reason(failure)));
-    const renew = setInterval(() => { void call('terminal.watch', { sessionId }).catch(() => undefined); }, 20_000);
+    let gone = false;
+    let renew: ReturnType<typeof setInterval> | undefined;
+    if (ports.current.saved) {
+      void ports.current.saved().then((kept) => { if (!gone) show({ kind: 'terminal', sessionId, ...kept }); }, (failure) => { if (!gone) onError(reason(failure)); });
+    } else {
+      void call('terminal.watch', { sessionId }).catch((failure) => onError(reason(failure)));
+      renew = setInterval(() => { void call('terminal.watch', { sessionId }).catch(() => undefined); }, 20_000);
+    }
     return () => {
+      gone = true;
       clearInterval(renew);
-      void call('terminal.unwatch', { sessionId }).catch(() => undefined);
-      screenListeners.delete(key);
+      if (renew) void call('terminal.unwatch', { sessionId }).catch(() => undefined);
+      if (screenListeners.get(key) === show) screenListeners.delete(key);
+      releaseTerm?.();
       observer.disconnect();
       input.forEach((d) => d.dispose());
       parser.forEach((d) => d.dispose());

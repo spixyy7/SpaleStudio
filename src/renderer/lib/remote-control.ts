@@ -21,6 +21,7 @@ import { projectFolder, remoteFileMethods, type ProjectFolder } from './remote-f
 import { remoteAgentMethods } from './remote-agent';
 import { outsideBridge, remoteBridgeMethods } from './remote-bridge';
 import { chatListed, remoteChatMethods } from './remote-chat';
+import { remoteSwarmMethods } from './remote-swarm';
 import { useEnhancedWorkspaceStore } from '../stores/enhanced-workspace-store';
 import { offscreenSerializer, offscreenTerminal } from './offscreen-screens';
 import { detectShellsOnce } from './detected-shells';
@@ -259,6 +260,7 @@ const methods: Record<string, (p: Params, conn: number) => Promise<unknown> | un
   ...remoteFileMethods({ folder: requireProjectFolder }),
   ...remoteAgentMethods({ folder: requireProjectFolder }),
   ...remoteBridgeMethods(),
+  ...remoteSwarmMethods({ push: sendTo, settled: (conn) => outbox.get(conn) ?? Promise.resolve(), roots: projectRoots }),
 };
 const own = (method: unknown) => (typeof method === 'string' && Object.prototype.hasOwnProperty.call(methods, method) ? methods[method] : null);
 

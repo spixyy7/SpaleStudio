@@ -113,16 +113,28 @@ export async function reals(paths: readonly string[]): Promise<Place[]> {
  * workspace's terminals all stand in one.
  */
 export async function projectFolder(value: unknown, candidates: readonly string[]): Promise<ProjectFolder> {
+  const { path, place, roots, known } = await inProjects(value, candidates);
+  if (!place?.real || !place.exists) throw new Error('That folder is not on this computer.');
+  if (!place.directory) throw new Error('That is a file, not a folder.');
+  if (!known) throw new Error('SpaleStudio has no project in that folder. workspaces.list and create.options name the folders it knows.');
+  return { path, real: place.real, roots };
+}
+
+export async function projectPath(value: unknown, candidates: readonly string[]): Promise<Place & { real: string; below: string[] }> {
+  const { path, place, roots, known } = await inProjects(value, candidates);
+  if (!place?.real || !known) throw new Error('That path is in no project SpaleStudio knows on this computer.');
+  const below = roots.flatMap((root) => { const names = namesBelow(place.real as string, root); return names ? [names] : []; }).sort((a, b) => b.length - a.length)[0];
+  return { ...place, path, real: place.real, below };
+}
+
+async function inProjects(value: unknown, candidates: readonly string[]): Promise<{ path: string; place?: Place; roots: string[]; known: boolean }> {
   const path = absoluteFolder(value);
-  const known = [...new Map(candidates.flatMap((candidate) => {
+  const folders = [...new Map(candidates.flatMap((candidate) => {
     try { const folder = absoluteFolder(candidate); return [[pathKey(folder), folder] as const]; } catch { return []; }
   })).values()].slice(0, ROOTS_MOST);
-  const [self, ...found] = await reals([path, ...known]);
-  if (!self?.real || !self.exists) throw new Error('That folder is not on this computer.');
-  if (!self.directory) throw new Error('That is a file, not a folder.');
+  const [place, ...found] = await reals([path, ...folders]);
   const roots = found.filter((root) => root.real && root.exists && root.directory && !root.wide).map((root) => root.real as string);
-  if (!roots.some((root) => within(self.real as string, root))) throw new Error('SpaleStudio has no project in that folder. workspaces.list and create.options name the folders it knows.');
-  return { path, real: self.real, roots };
+  return { path, place, roots, known: !!place?.real && roots.some((root) => within(place.real as string, root)) };
 }
 
 export interface Spot extends Place { rel: string; abs: string; real: string; below: string[] }

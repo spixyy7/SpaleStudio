@@ -1,0 +1,8 @@
+html, body, #root { height: 100%; margin: 0; overflow: hidden; background: var(--bg-primary); }
+.there-app { display: flex; flex-direction: column; height: 100%; min-height: 0; color: var(--text-primary); }
+.there-row { flex: 1; min-height: 0; display: flex; }
+.there-main { flex: 1; min-width: 0; min-height: 0; position: relative; }
+.there-main > * { height: 100%; }
+.there-older { margin: 0; padding: 6px 12px; font-size: 12px; color: var(--text-secondary); border-bottom: 1px solid var(--border-subtle, var(--border)); }
+.there-main .terminal-xterm-host { position: relative; }
+.there-main .terminal-xterm-host > .rst-term { position: absolute; inset: 0; }

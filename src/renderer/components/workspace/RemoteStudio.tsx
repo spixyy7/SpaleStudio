@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AppWindow, ChevronRight, MessagesSquare, Monitor, Pause, Play, Plus, RefreshCw, Send, SlidersHorizontal, SquareTerminal, Users, X } from 'lucide-react';
+import { AppWindow, ChevronRight, MessagesSquare, Monitor, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Users, X } from 'lucide-react';
 import type { SshComputer } from '../../lib/ssh-computers';
 import type { OtherSpace } from '../../../shared/types';
 import { useRemoteStudio, type RemotePick } from '../../stores/remote-studio-store';
@@ -17,16 +17,12 @@ import { ComputerMark } from '../layout/SidebarComputers';
 import { RemotePrograms, RemoteScreen } from './RemoteDesk';
 import { RemoteGrid, reason, showScreen, type Call, type ScreenEvent, type ThereSession } from './RemoteTiles';
 import { RemoteSpaceEditor, canEditFully } from './RemoteSpaceEditor';
+import { SwarmsThere } from './SwarmsThere';
 import './remote-studio.css';
 
 export { useRemoteStudio };
 
-interface Agent { id: string; label: string; role?: string; agentType?: string; status?: string; activityText?: string; sessionId?: string | null }
-interface SwarmRow { workspaceId: string; name: string; goal?: string; status?: string; agents: Agent[] }
 interface SpaceRow { id: string; name: string; sessionIds: string[] }
-interface Overview { swarms: SwarmRow[] }
-interface Options { folders: string[]; roles: string[]; clis: Array<{ id: string; name: string }> }
-interface Detail { id: string; swarm: SwarmRow & { messages: Array<{ id: string; fromAgentId?: string; toAgentId?: string; content: string; type?: string }> } }
 
 /** The page of another computer, over the SpaleSpace that is open here, as Dashboard and Chat are. */
 export const RemoteStudio: React.FC = () => {
@@ -91,10 +87,8 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
   const [phase, setPhase] = useState<'connecting' | 'ready' | 'failed'>('connecting');
   const [error, setError] = useState('');
   const [tries, setTries] = useState(0);
-  const [overview, setOverview] = useState<Overview | null>(null);
   const [spaces, setSpaces] = useState<SpaceRow[] | null>(null);
   const [sessions, setSessions] = useState<ThereSession[] | null>(null);
-  const [detail, setDetail] = useState<Detail | null>(null);
   const [editing, setEditing] = useState(false);
   const [big, setBig] = useState(false);
   const linked = useRef<Linked | null>(null);
@@ -113,7 +107,6 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
       const there = seen['sessions.list']?.sessions;
       const open = seen['workspaces.list']?.workspaces;
       if (Array.isArray(there) && Array.isArray(open)) { setSessions((now) => now ?? there); setSpaces((now) => now ?? open); }
-      if (Array.isArray(seen.overview?.swarms)) setOverview((now) => now ?? seen.overview);
     }).catch(() => undefined);
     return () => { live = false; };
   }, [computer.name]);
@@ -126,17 +119,6 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
       heardSpaces(computer.id, open.workspaces, listed.sessions);
     } catch (failure) { setError(reason(failure)); }
   }, [call, computer.id]);
-  const readOverview = useCallback(async () => {
-    try { setOverview(await call('overview')); } catch (failure) { setError(reason(failure)); }
-  }, [call]);
-  const swarmId = pick.kind === 'swarm' ? pick.id : undefined;
-  const readDetail = useCallback(async () => {
-    try {
-      if (swarmId) { const swarm = await call('swarm.read', { id: swarmId }); setDetail({ id: swarmId, swarm }); }
-      else setDetail(null);
-    } catch (failure) { setError(reason(failure)); }
-  }, [call, swarmId]);
-
   useEffect(() => {
     let live = true;
     let renew: ReturnType<typeof setInterval> | null = null;
@@ -154,7 +136,7 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
         // That computer stops telling a watcher that did not come back within 45 s: the page comes back every 20.
         void call('sessions.watch').catch(() => undefined);
         renew = setInterval(() => { void call('sessions.watch').catch(() => undefined); }, WATCH_RENEW_MS);
-        await Promise.all([readTerminals(), readOverview()]);
+        await readTerminals();
       } catch (failure) { gate.fail(failure); if (live) { setPhase('failed'); setError(reason(failure)); } }
     })();
     return () => {
@@ -167,25 +149,17 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
   useEffect(() => {
     if (!window.spalestudio.onRemoteEvent) return undefined;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let wanted = new Set<'terminals' | 'rest'>();
     const off = window.spalestudio.onRemoteEvent((message) => {
       if (message?.computer !== computer.name) return;
       const event = message.event as { kind: string; sessionId?: string };
       if (event?.kind === 'terminal' || event?.kind === 'terminal-data') { if (event.sessionId) showScreen(computer.name, event as ScreenEvent); return; }
-      if (event?.kind === 'transcript' || event?.kind === 'chat' || event?.kind === 'chat-events') return;
       if (event?.kind === 'closed') { setPhase('failed'); setError(`The connection to ${computer.name} ended.`); return; }
-      wanted.add(event?.kind === 'session' || event?.kind === 'session-closed' || event?.kind === 'spaces' ? 'terminals' : 'rest');
-      if (timer) return;
-      timer = setTimeout(() => {
-        const now = wanted; wanted = new Set(); timer = null;
-        if (now.has('terminals')) void readTerminals();
-        if (now.has('rest')) { void readOverview(); void readDetail(); }
-      }, READ_AGAIN_MS);
+      if (timer || !/^(session|session-closed|spaces)$/.test(event?.kind ?? '')) return;
+      timer = setTimeout(() => { timer = null; void readTerminals(); }, READ_AGAIN_MS);
     });
     return () => { off?.(); if (timer) clearTimeout(timer); };
-  }, [computer.name, readTerminals, readOverview, readDetail]);
+  }, [computer.name, readTerminals]);
 
-  useEffect(() => { if (phase === 'ready') void readDetail(); }, [phase, readDetail]);
   useEffect(() => { setError(''); if (pick.kind !== 'desk') setBig(false); }, [pick.kind]);
   useEffect(() => { setEditing(false); }, [space?.id]);
   useEffect(() => {
@@ -198,8 +172,6 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
     return () => window.removeEventListener('keydown', onKey);
   }, [close, editing]);
 
-  const run = async (fn: () => Promise<unknown>) => { setError(''); try { await fn(); await Promise.all([readDetail(), readOverview()]); } catch (failure) { setError(reason(failure)); } };
-  const made = async (id: string) => { go({ kind: 'swarm', id }); await readOverview(); void lookForOtherSpaces(true); };
   const here = space && spaces ? spaces.find((one) => one.id === space.id) : undefined;
   const gone = !!space && !!spaces && !here;
   const shown = useMemo(() => (!sessions ? null : !space ? sessions : sessions.filter((one) => (here?.sessionIds ?? space.terminals).includes(one.id))), [sessions, space, here]);
@@ -213,6 +185,15 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
   const makeSpace = () => { close(); newSpaceOn(computer.id); };
   /** Its chats are SpaleChat itself, so they have no head of their own: the sidebar and Escape lead away. */
   const chatting = pick.kind === 'chat' || (pick.kind === 'new' && pick.what === 'chat');
+  const swarming = pick.kind === 'swarm' || (pick.kind === 'new' && pick.what === 'swarm');
+  const swarmsOpened = useRef(false);
+  if (swarming) swarmsOpened.current = true;
+  const onSwarm = useCallback((next: RemotePick) => {
+    const now = useRemoteStudio.getState().pick;
+    if (now.kind !== 'swarm' && !(now.kind === 'new' && now.what === 'swarm')) return;
+    go(next);
+    if (next.kind === 'swarm' && next.id) void lookForOtherSpaces(true);
+  }, [go]);
 
   return (
     <div className={`rst${floating ? ' is-floating' : ''}${big && pick.kind === 'desk' && pick.what === 'screen' ? ' is-big' : ''}`} role="region" aria-label={`SpaleStudio on ${computer.name}`}>
@@ -240,7 +221,7 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
           {!space && pick.kind === 'terminals' && (
             <button type="button" className="rst-btn" onClick={makeSpace}><Plus size={13} /><span>New SpaleSpace</span></button>
           )}
-          <button type="button" className="rst-icon" onClick={() => { void readTerminals(); void readOverview(); void readDetail(); }} disabled={phase !== 'ready'} title="Read again" aria-label="Read again"><RefreshCw size={14} /></button>
+          <button type="button" className="rst-icon" onClick={() => { void readTerminals(); }} disabled={phase !== 'ready'} title="Read again" aria-label="Read again"><RefreshCw size={14} /></button>
           <button type="button" className="rst-icon" onClick={close} title="Back to this computer" aria-label="Close"><X size={15} /></button>
         </div>
       </header>}
@@ -260,32 +241,7 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
           ) : <RemoteGrid computer={computer.name} sessions={shown} focusedId={focusedId} call={call} onFocus={(id) => { if (id !== focusedId || pick.kind !== 'terminals' || pick.id !== id) go({ kind: 'terminals', id }); }} onClose={(one) => void closeTerminal(one)} />
         )}
         {chatting && <ChatsThere computer={computer} pick={pick} />}
-        {(pick.kind === 'swarm' || (pick.kind === 'new' && pick.what === 'swarm')) && (
-            <div className="rst-two">
-              <nav className="rst-side" aria-label={`Swarms on ${computer.name}`}>
-                <button type="button" className={`rst-new${pick.kind === 'new' ? ' is-on' : ''}`} disabled={phase !== 'ready'} onClick={() => go({ kind: 'new', what: 'swarm' })}><Plus size={14} />New Swarm</button>
-                <ul className="rst-list">
-                  {!overview && phase !== 'failed' && <li className="rst-quiet">Reading…</li>}
-                  {overview && (overview.swarms.length ? overview.swarms.map((s) => (
-                    <li key={s.workspaceId}><button type="button" className={swarmId === s.workspaceId ? 'is-on' : ''} onClick={() => go({ kind: 'swarm', id: s.workspaceId })}>
-                      <span className="rst-list-mark" aria-hidden="true"><KindMark kind="swarm" size={15} /></span>
-                      <span><b>{s.name || 'SpaleSwarm'}</b><i>{[s.status, `${s.agents.length} agents`].filter(Boolean).join(' · ')}</i></span></button></li>
-                  )) : <li className="rst-quiet">No Swarm on {computer.name}.</li>)}
-                </ul>
-              </nav>
-              <section className="rst-main">
-                {pick.kind !== 'new' && !pick.id && (
-                  <div className="rst-none">
-                    <span className="rst-none-mark" aria-hidden="true"><KindMark kind="swarm" size={22} /></span>
-                    <b>Pick a Swarm</b>
-                    <span>{`It runs on ${computer.name}; what you write here goes to its agents.`}</span>
-                  </div>
-                )}
-                {detail && detail.id === swarmId && <SwarmView swarm={detail.swarm} run={run} call={call} onTerminal={(agent) => { if (agent.sessionId) { everySpace(); go({ kind: 'terminals', id: agent.sessionId }); } }} />}
-                {pick.kind === 'new' && phase === 'ready' && <NewSwarm computer={computer.name} call={call} onMade={made} />}
-              </section>
-            </div>
-        )}
+        {(swarming || swarmsOpened.current) && <SwarmsThere computer={computer} pick={pick} ready={phase === 'ready'} call={call} onShown={onSwarm} />}
         {pick.kind === 'desk' && phase !== 'failed' && (
           <section className="rst-main">
             {pick.what === 'programs' ? <RemotePrograms computer={computer.name} call={call} /> : <RemoteScreen computer={computer.name} host={computer.host} call={call} big={big} onBig={setBig} />}
@@ -297,123 +253,6 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
           onCancel={() => { setEditing(false); void readTerminals(); }}
           onDone={() => { setEditing(false); void readTerminals(); void lookForOtherSpaces(true); }} />
       )}
-    </div>
-  );
-};
-
-const SwarmView: React.FC<{
-  swarm: Detail['swarm'];
-  run: (fn: () => Promise<unknown>) => Promise<void>;
-  call: Call;
-  onTerminal: (agent: Agent) => void;
-}> = ({ swarm, run, call, onTerminal }) => {
-  const [target, setTarget] = useState('all');
-  const label = (id?: string) => (id ? swarm.agents.find((a) => a.id === id)?.label ?? id : 'you');
-  return (
-    <div className="rst-detail">
-      <div className="rst-detail-hd">
-        <b>{swarm.name || 'SpaleSwarm'}</b><i>{swarm.status}</i>
-        <span className="rst-grow" />
-        <button type="button" className="rst-btn" onClick={() => void run(() => call('swarm.resume', { id: swarm.workspaceId }))}><Play size={13} />Resume</button>
-        <button type="button" className="rst-btn" onClick={() => void run(() => call('swarm.stop', { id: swarm.workspaceId }))}><Pause size={13} />Stop</button>
-      </div>
-      {swarm.goal && <p className="rst-goal">{swarm.goal}</p>}
-      <ul className="rst-agents">
-        {swarm.agents.map((a) => (
-          <li key={a.id}>
-            <button type="button" disabled={!a.sessionId} onClick={() => onTerminal(a)} title={a.sessionId ? `Watch ${a.label}'s terminal live` : 'No terminal yet'}>
-              <b>{a.label}</b><span>{[a.role, a.agentType].filter(Boolean).join(' · ')}</span><i>{a.activityText || a.status}</i>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <ol className="rst-items">
-        {swarm.messages.map((m) => (
-          <li key={m.id} className="rst-item"><span className="rst-who">{label(m.fromAgentId)} → {m.toAgentId ? label(m.toAgentId) : 'all'}</span><p>{m.content}</p></li>
-        ))}
-      </ol>
-      <Composer onSend={(text) => run(() => call('swarm.send', { id: swarm.workspaceId, target, text }))}>
-        <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="Send to">
-          <option value="all">Everyone</option>
-          {swarm.agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
-        </select>
-      </Composer>
-    </div>
-  );
-};
-
-const NewSwarm: React.FC<{ computer: string; call: Call; onMade: (id: string) => Promise<void> }> = ({ computer, call, onMade }) => {
-  const [options, setOptions] = useState<Options | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [folder, setFolder] = useState('');
-  const [name, setName] = useState('');
-  const [text, setText] = useState('');
-  const [agents, setAgents] = useState<Array<{ label: string; role: string; agentType: string; model: string }>>([
-    { label: 'Lead', role: 'coordinator', agentType: 'claude', model: '' },
-    { label: 'Builder', role: 'builder', agentType: 'claude', model: '' },
-  ]);
-  useEffect(() => {
-    void call('create.options').then((o: Options) => {
-      setOptions(o);
-      setFolder(o.folders[0] ?? '');
-    }).catch((failure) => setError(reason(failure)));
-  }, [call]);
-  const make = async () => {
-    setBusy(true); setError('');
-    try {
-      const r = await call('swarm.create', { name, goal: text, rootPath: folder, agents });
-      await onMade(r.id);
-    } catch (failure) { setError(reason(failure)); } finally { setBusy(false); }
-  };
-  if (!options) return <div className="rst-detail"><p className="rst-quiet">{error || `Reading what ${computer} can run…`}</p></div>;
-  return (
-    <div className="rst-detail">
-      <div className="rst-detail-hd"><b>New Swarm</b><i>on {computer}</i></div>
-      <div className="rst-form">
-        <label><span>Folder there</span>
-          {options.folders.length
-            ? <select value={folder} onChange={(e) => setFolder(e.target.value)}>{options.folders.map((f) => <option key={f} value={f}>{f}</option>)}</select>
-            : <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder={`A folder path on ${computer}`} />}
-        </label>
-        <label><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="SpaleSwarm" /></label>
-        <label><span>What it should do</span>
-          <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} />
-        </label>
-          <div className="rst-agents-form">
-            <span>Agents</span>
-            {agents.map((agent, index) => (
-              <div key={index} className="rst-agent-row">
-                <input value={agent.label} onChange={(e) => setAgents(agents.map((a, i) => (i === index ? { ...a, label: e.target.value } : a)))} placeholder="Name" />
-                <select value={agent.role} onChange={(e) => setAgents(agents.map((a, i) => (i === index ? { ...a, role: e.target.value } : a)))}>{options.roles.map((r) => <option key={r} value={r}>{r}</option>)}</select>
-                <select value={agent.agentType} onChange={(e) => setAgents(agents.map((a, i) => (i === index ? { ...a, agentType: e.target.value } : a)))}>{options.clis.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-                <input value={agent.model} onChange={(e) => setAgents(agents.map((a, i) => (i === index ? { ...a, model: e.target.value } : a)))} placeholder="Model (its default)" />
-                <button type="button" className="rst-icon" disabled={agents.length <= 1} onClick={() => setAgents(agents.filter((_, i) => i !== index))} aria-label="Remove agent"><X size={13} /></button>
-              </div>
-            ))}
-            {agents.length < 8 && <button type="button" className="rst-btn" onClick={() => setAgents([...agents, { label: `Agent ${agents.length + 1}`, role: 'builder', agentType: options.clis[0]?.id ?? 'claude', model: '' }])}><Plus size={13} />Add an agent</button>}
-          </div>
-        {error && <p className="rst-error" role="alert">{error}</p>}
-        <div><button type="button" className="rst-btn is-primary" disabled={busy || !folder} onClick={() => void make()}><Plus size={13} />{busy ? 'Making it there' : `Make it on ${computer}`}</button></div>
-      </div>
-    </div>
-  );
-};
-
-const Composer: React.FC<{ onSend: (text: string) => Promise<void>; children?: React.ReactNode }> = ({ onSend, children }) => {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const send = async () => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    try { await onSend(text); setText(''); } finally { setBusy(false); }
-  };
-  return (
-    <div className="rst-compose">
-      {children}
-      <textarea value={text} rows={2} placeholder="Write here; it is sent to that computer" onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} />
-      <button type="button" className="rst-btn is-primary" disabled={busy || !text.trim()} onClick={() => void send()}><Send size={13} />{busy ? 'Sending' : 'Send'}</button>
     </div>
   );
 };

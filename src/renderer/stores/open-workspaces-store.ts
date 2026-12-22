@@ -301,7 +301,7 @@ function currentToolWindows(): Array<ToolWindow & {ownerRowKey:string}> {
 interface OpenWorkspacesStore {
   entries: OpenEntry[];
   activeKey: string | null;
-  createSwarmWorkspace: () => string | null;
+  createSwarmWorkspace: (wanted?: string, activate?: boolean) => string | null;
   chooseSwarmForSetup: (draftId: string) => { rowKey: string; swarmWorkspaceId: string; restore: () => boolean } | null;
   ensureSpaceSetupRow: (draftId: string, name?: string, activate?: boolean) => string;
   cancelSpaceSetupRow: (draftId: string) => Promise<boolean>;
@@ -806,13 +806,14 @@ export const useOpenWorkspacesStore = create<OpenWorkspacesStore>((set, get) => 
         return true;
       } };
     },
-    createSwarmWorkspace: () => {
-      if (swarmIsFloating()) return null;
-      const { entries } = get();
-      const swarmWorkspaceId = `swarm-${crypto.randomUUID()}`;
+    createSwarmWorkspace: (wanted, activate = true) => {
+      const { entries, activeKey } = get();
+      if (wanted && entries.some(e => e.contents.includes('swarm') && e.swarmWorkspaceId === wanted)) return wanted;
+      if (activate && swarmIsFloating()) return null;
+      const swarmWorkspaceId = wanted && /^[a-zA-Z0-9_-]{1,128}$/.test(wanted) ? wanted : `swarm-${crypto.randomUUID()}`;
       const row: OpenEntry = { key: newKey(), kind: 'swarm', name: KIND_LABEL.swarm, contents: ['swarm'], renamed: false, swarmWorkspaceId };
-      commit([...entries, row], row.key);
-      front('swarm');
+      commit([...entries, row], activate ? row.key : activeKey);
+      if (activate) front('swarm');
       return swarmWorkspaceId;
     },
 

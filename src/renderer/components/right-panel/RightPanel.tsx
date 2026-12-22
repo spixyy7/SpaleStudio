@@ -50,7 +50,7 @@ const EmulatorOwnerPanel: React.FC<{ scope: string; root: string | null }> = ({ 
   return activeOwner === scope ? <React.Suspense fallback={null}><AndroidPreviewPanel key={scope} workspaceKey={scope} workspaceRootPath={root} /></React.Suspense> : null;
 };
 
-export const RightPanel: React.FC = () => {
+export const RightPanel: React.FC<{ only?: readonly RightPanelView[] }> = ({ only }) => {
   useRightPanelStyles();
   useEffect(() => {
     useDockStore.getState().retireLegacyAndroidPreview();
@@ -110,18 +110,21 @@ export const RightPanel: React.FC = () => {
   useEffect(() => { usePairStore.getState().loadWorkspace(pairKey); }, [pairKey]);
   const hasPair = usePairStore((s) => !!s.pairs[pairKey]);
   const hasComputers = useSettingsStore((s) => (s.settings.sshComputers?.length ?? 0) > 0);
-  const available = useMemo<Record<RightPanelView, boolean>>(() => ({
-    browser: true,
-    editor: true,
-    git: !!gitRoot,
-    terminal: true,
-    skills: true,
-    review: hasPair,
-    emulator: true,
-    computers: hasComputers,
-  }), [hasWorkspace, gitRoot, state.editorOpenRootPath, hasPair, hasComputers]);
+  const available = useMemo<Record<RightPanelView, boolean>>(() => {
+    const here = (view: RightPanelView) => !only || only.includes(view);
+    return {
+      browser: here('browser'),
+      editor: here('editor'),
+      git: here('git') && !!gitRoot,
+      terminal: here('terminal'),
+      skills: here('skills'),
+      review: here('review') && hasPair,
+      emulator: here('emulator'),
+      computers: here('computers') && hasComputers,
+    };
+  }, [only, hasWorkspace, gitRoot, state.editorOpenRootPath, hasPair, hasComputers]);
 
-  const view: RightPanelView = available[state.view] ? state.view : 'browser';
+  const view: RightPanelView = available[state.view] ? state.view : only?.[0] ?? 'browser';
   useLayoutEffect(() => {
     if (collapsed) return;
     return useRightPanelStore.getState().publishDisplayedView(workspaceKey, view);
@@ -298,6 +301,7 @@ export const RightPanel: React.FC = () => {
       />
       <RightPanelTabs
         view={view}
+        only={only}
         available={available}
         onSelect={select}
         onHide={() => useRightPanelStore.getState().setCollapsed(true)}
@@ -310,9 +314,9 @@ export const RightPanel: React.FC = () => {
         </div>
       )}
       <div className="rp-body">
-        <div className="rp-view" hidden={view !== 'browser'} data-view="browser">
+        {available.browser && <div className="rp-view" hidden={view !== 'browser'} data-view="browser">
           <BrowserPanel workspaceKey={workspaceKey} active={!collapsed && view === 'browser'} />
-        </div>
+        </div>}
         {Object.entries(owners).map(([ownerKey, owner]) => (
           <React.Fragment key={ownerKey}>
             {owner.views.has('editor') && (

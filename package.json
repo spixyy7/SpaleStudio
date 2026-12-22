@@ -1,6 +1,6 @@
 {
   "name": "spalestudio",
-  "version": "1.8.105",
+  "version": "1.8.106",
   "description": "SpaleStudio desktop workspace. React and TypeScript renderer with the Rust/Tauri shell in src-tauri; Windows WebView2 runtime.",
   "license": "MIT",
   "author": "spixyy7",
@@ -81,6 +81,8 @@
     "check:chat-tabs-terminal-size-browser": "node scripts/check-chat-tabs-terminal-size-browser.cjs",
     "check:tool-runs": "tsx scripts/check-tool-runs.ts",
     "check:remote-chat-browser": "node scripts/check-remote-chat-browser.cjs",
+    "check:remote-swarm": "tsx scripts/check-remote-swarm.ts",
+    "check:remote-swarm-browser": "node scripts/check-remote-swarm-browser.cjs && node scripts/check-remote-swarm-older-browser.cjs",
     "check:chat-threads": "tsx scripts/check-chat-threads.ts",
     "check:chat-threads-browser": "node scripts/check-chat-threads-browser.cjs",
     "check:swarm-chat-summary": "tsx scripts/check-swarm-chat-summary.ts",

@@ -18,6 +18,7 @@ The places, every time:
 | Swarm: an agent's tile (the same tile chat), the message bar, the choice dialog | `swarm/SwarmCommandBar.tsx`, `swarm/SwarmChatPane.tsx`, `swarm/SwarmChoiceDialog.tsx` |
 | The separate agent GUI screen | `terminal/AgentSessionGui.tsx` |
 | Approvals outside a chat: the notification card and Focus | `notifications/PermissionActions.tsx`, `right-panel/FocusApprovals.tsx` |
+| A Swarm on another computer: SpaleSwarm itself, in a page of its own | `workspace/SwarmsThere.tsx`, the page in `src/renderer/there/` |
 | The web page of the web link (SpaleStudio in a browser) | `src/web/Conversation.tsx`, `src/web/AgentFace.tsx`, SpaleChat and Swarm in `src/web/ThreadView.tsx` (outside `src/renderer/components/`) |
 
 What is "the same thing" in those places:
@@ -324,10 +325,20 @@ wizard or list for it:
   SpaleChat takes its chats, accounts, limits, files and folders from `useChatHost()` (`lib/chat-host.ts`), and the host of
   another computer (`lib/remote-chat-host.ts`) answers through `chat.*` of the protocol. So a change to SpaleChat is there at
   once; one that calls `window.spalestudio` or a store past the host shows this computer's data on the other one's page.
+- The Swarms there are SpaleSwarm itself too (`panels/SwarmPanel.tsx`), not a drawing of it. It reads this computer's stores
+  in too many places for a host as SpaleChat has, so it runs in a page of its own (`there.html`, `src/renderer/there/`)
+  with its own stores, filled from the other computer (`there/live.ts`), and its own `window.spalestudio`, which asks that
+  computer (`there/bridge.ts`). `workspace/SwarmsThere.tsx` shows that page and passes its questions on over the link that
+  is open already (`lib/there-host.ts`). At build time a few modules that would act on this computer are swapped for ones
+  that ask the other (`SWARM_STAND_INS` in `vite.renderer.config.ts`, files in `there/stand-ins/`). The answering half is
+  `lib/remote-swarm.ts`. So a change to SpaleSwarm is there at once, except: a new method of `swarmController` or a new call
+  of `window.spalestudio` that SpaleSwarm uses must be added to `SWARM_OPS` or `SWARM_CALLS` (`lib/remote-swarm-model.ts`) and
+  to its table in `lib/remote-swarm.ts`, with a check of its arguments. The types fail until both have it.
 - The SpaleStudio there may be older. What it cannot do is left out of the menu with the reason (`canEditFully`), never
   offered and ignored.
 
-`scripts/check-remote-page-browser.cjs` holds this, `scripts/check-remote-chat-browser.cjs` its chats, and `scripts/check-other-spaces-browser.cjs` the sidebar. The Browser
+`scripts/check-remote-page-browser.cjs` holds this, `scripts/check-remote-chat-browser.cjs` its chats, `scripts/check-remote-swarm-browser.cjs`,
+`scripts/check-remote-swarm-older-browser.cjs` and `scripts/check-remote-swarm.ts` its Swarms, and `scripts/check-other-spaces-browser.cjs` the sidebar. The Browser
 (`browser.css`) and the sidebar both name their classes `sb-…`, and the Browser's styles come in only once it is opened:
 take a name neither has yet.
 

@@ -9,7 +9,7 @@ import { terminalFault } from '../../lib/terminal-diagnostics';
 import { terminalStartupSettled } from '../../lib/terminal-startup';
 import { startTerminalOrRecover, recoverEndedAgent } from '../../lib/terminal-runtime';
 import { awaitTerminalExecutionIntent, cancelTerminalExecutionIntent } from '../../lib/resource-client';
-import { studioTerminalDraft, subscribeStudioTerminalDraft, editStudioTerminalDraft, draftDisplay, sendAgentGuiInput, sendStudioTerminalInput, terminalComposerHasDraft, terminalComposerText, terminalComposerAt, type AgentGuiInputPorts } from '../../lib/agent-session-input';
+import { studioTerminalDraft, subscribeStudioTerminalDraft, editStudioTerminalDraft, sendAgentGuiInput, sendStudioTerminalInput, terminalComposerHasDraft, terminalComposerText, terminalComposerAt, type AgentGuiInputPorts } from '../../lib/agent-session-input';
 import { loadRecall, recallDown, recallUp, recalledText } from '../../lib/terminal-recall';
 import { watchBusy } from '../../lib/agent-bus-hold';
 import { unwatchAgentScreen, useAgentScreenStore, watchAgentScreen } from '../../lib/agent-screen';
@@ -22,6 +22,9 @@ import { activateWarmTerminal, checkpointTerminal, discoverTerminalArchive, regi
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { ArrowDown, Check } from 'lucide-react';
 import { AgentViewSwitch } from './AgentViewSwitch';
+import { OperatorDraftLine } from './OperatorDraftLine';
+import { watchLatestOutput } from './latest-output';
+import { TerminalSearchBar } from './TerminalSearchBar';
 import { Terminal } from '@xterm/xterm';
 import { acquireTerminalScreen, recordTerminalScreen } from '../../lib/swarm/agent-focus';
 import { emitTerminalInput } from '../../lib/swarm/terminal-feed';
@@ -1626,79 +1629,7 @@ const TerminalPanelContent: React.FC<TerminalPanelProps> = ({
     const term = termRef.current;
     const host = containerRef.current;
     if (!term || !host) return;
-    const settleMs = 1_500;
-    let stopped = false;
-    let away = false;
-    let baseline = '';
-    let unseen = false;
-    let shown = false;
-    let pointerDown = false;
-    let gestureAt = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let frame = 0;
-    const atBottom = () => {
-      const buffer = term.buffer.active;
-      return buffer.type !== 'normal' || terminalAtTail(term);
-    };
-    const bottomScreen = () => {
-      const buffer = term.buffer.active;
-      let text = `${buffer.length}\n`;
-      for (let y = buffer.baseY; y < buffer.baseY + term.rows; y++) text += `${buffer.getLine(y)?.translateToString(true) ?? ''}\n`;
-      return text;
-    };
-    const show = (value: boolean) => { if (shown !== value) { shown = value; setJumpToLatest(value); } };
-    const reveal = () => {
-      timer = undefined;
-      if (stopped || !away || !unseen) return;
-      const wait = gestureAt + settleMs - Date.now();
-      if (pointerDown || wait > 0) { timer = setTimeout(reveal, pointerDown ? 250 : wait); return; }
-      show(true);
-    };
-    const sync = (wrote = false) => {
-      if (stopped || !viewportReady.current || replayingInput.current || historyOperation.current) return;
-      if (atBottom()) {
-        if (!away) return;
-        away = false; unseen = false; baseline = '';
-        if (timer) { clearTimeout(timer); timer = undefined; }
-        show(false);
-        return;
-      }
-      if (!away) { away = true; baseline = bottomScreen(); return; }
-      if (wrote && !unseen && bottomScreen() !== baseline) {
-        unseen = true; baseline = '';
-        timer ??= setTimeout(reveal, Math.max(0, gestureAt + settleMs - Date.now()));
-      }
-    };
-    const onViewportScroll = () => {
-      if (!frame) frame = requestAnimationFrame(() => { frame = 0; sync(); });
-    };
-    const onGesture = () => { gestureAt = Date.now(); };
-    const onPointerDown = () => { pointerDown = true; gestureAt = Date.now(); };
-    const onPointerUp = () => { if (pointerDown) { pointerDown = false; gestureAt = Date.now(); } };
-    const onKey = (event: KeyboardEvent) => {
-      if (['PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) gestureAt = Date.now();
-    };
-    const scrollListener = term.onScroll(() => sync());
-    const parsedListener = term.onWriteParsed(() => sync(true));
-    host.addEventListener('scroll', onViewportScroll, true);
-    host.addEventListener('wheel', onGesture, { capture: true, passive: true });
-    host.addEventListener('pointerdown', onPointerDown, true);
-    host.addEventListener('keydown', onKey, true);
-    window.addEventListener('pointerup', onPointerUp, true);
-    window.addEventListener('pointercancel', onPointerUp, true);
-    return () => {
-      stopped = true;
-      if (timer) clearTimeout(timer);
-      if (frame) cancelAnimationFrame(frame);
-      scrollListener.dispose(); parsedListener.dispose();
-      host.removeEventListener('scroll', onViewportScroll, true);
-      host.removeEventListener('wheel', onGesture, true);
-      host.removeEventListener('pointerdown', onPointerDown, true);
-      host.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('pointerup', onPointerUp, true);
-      window.removeEventListener('pointercancel', onPointerUp, true);
-      setJumpToLatest(false);
-    };
+    return watchLatestOutput(term, host, setJumpToLatest, () => !viewportReady.current || replayingInput.current || !!historyOperation.current);
   }, [session.id, cold, operatorDraft]);
   const showLatestOutput = useCallback(() => {
     const term = termRef.current;
@@ -2530,47 +2461,8 @@ const TerminalPanelContent: React.FC<TerminalPanelProps> = ({
         </div>
       </div>}
       <div className={`terminal-body${operatorEnabled ? ' has-swarm-operator' : ''}`} onClick={guiMode ? undefined : handleBodyClick}>
-        {showSearch && (
-          <div className="terminal-search" role="search" aria-label="Terminal search"
-            onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-            <input
-              ref={searchInputRef}
-              className="terminal-search-input"
-              aria-label="Search terminal output"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search..."
-              autoFocus
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Escape') {
-                  e.preventDefault(); closeSearch();
-                } else if (e.key === 'Enter') {
-                  e.preventDefault();
-                  setSearchFound((e.shiftKey ? searchAddonRef.current?.findPrevious(searchQuery, terminalSearchOptions)
-                    : searchAddonRef.current?.findNext(searchQuery, terminalSearchOptions)) ?? false);
-                }
-              }}
-            />
-            {searchQuery && <span role="status" className="terminal-search-status">
-              {searchFound === false ? 'No matches in loaded output' : searchResults.resultCount > 0
-                ? `${searchResults.resultIndex + 1} / ${searchResults.resultCount}${searchResults.resultCount >= 1000 ? '+' : ''}`
-                : searchFound ? 'Match in loaded output' : 'Searching...'}
-            </span>}
-            <button type="button" className="btn-icon" aria-label="Previous match" title="Previous match (Shift+Enter)"
-              onClick={() => { setSearchFound(searchAddonRef.current?.findPrevious(searchQuery, terminalSearchOptions) ?? false); searchInputRef.current?.focus(); }}>{'\u2191'}</button>
-            <button type="button" className="btn-icon" aria-label="Next match" title="Next match (Enter)"
-              onClick={() => { setSearchFound(searchAddonRef.current?.findNext(searchQuery, terminalSearchOptions) ?? false); searchInputRef.current?.focus(); }}>{'\u2193'}</button>
-            <button type="button"
-              className="btn-icon"
-              onClick={closeSearch}
-              aria-label="Close search"
-              style={{ width: 24, height: 24 }}
-            >
-              &times;
-            </button>
-          </div>
-        )}
+        {showSearch && <TerminalSearchBar inputRef={searchInputRef} addon={searchAddonRef} query={searchQuery} onQuery={setSearchQuery}
+          found={searchFound} onFound={setSearchFound} results={searchResults} onClose={closeSearch} />}
         <div ref={containerRef} className={`terminal-xterm-host${guiMode ? ' terminal-xterm-host--parked' : ''}`} style={{ filter: presentation.filter }}
           aria-hidden={guiMode || undefined} {...(guiMode ? { inert: '' } as object : {})} />
         {guiMounted && <div className={`terminal-gui-layer${guiLeaving ? ' is-leaving' : ''}`} hidden={!guiShown}>
@@ -2602,20 +2494,9 @@ const TerminalPanelContent: React.FC<TerminalPanelProps> = ({
             <span className="terminal-recall-caret" aria-hidden="true" style={{ background: recallView.foreground }} />
           </div>
         </div>}
-        {operatorEnabled && <div className="terminal-operator-draft" style={{ fontFamily: settings.terminal.fontFamily, fontSize: settings.terminal.fontSize }}>
-          {(() => {
-            const shown = draftDisplay(operatorDraft.text, operatorDraft.cursor);
-            return <div className="terminal-operator-line" aria-label="Operator message"><span className="terminal-operator-label">{'Operator \u203a '}</span>{shown.text.slice(0, shown.cursor)}<span className="terminal-operator-caret">{shown.text.slice(shown.cursor) || ' '}</span>{!shown.text && <span className="terminal-operator-placeholder">Type a message...</span>}</div>;
-          })()}
-          <div role="status" aria-atomic="true" className="terminal-operator-status" title={operatorDraft.status || undefined}
-            data-delivery-state={!operatorDraft.status ? undefined : operatorDraft.sending ? (operatorDraft.status.startsWith('Queued') ? 'queued' : 'sending')
-              : operatorDraft.status === 'Sent as Operator.' ? 'delivered' : operatorDraft.status.startsWith('Held:') ? 'held' : undefined}>
-            {!operatorDraft.status ? null : operatorDraft.status === 'Sent as Operator.'
-              ? <><Check size={12} aria-hidden="true" style={{ verticalAlign: 'text-bottom', marginRight: 4 }} />Delivered to terminal.</>
-              : operatorDraft.status}
-          </div>
+        {operatorEnabled && <OperatorDraftLine draft={operatorDraft}>
           {operatorContext && reconnectArchive && <SwarmConversationRecovery context={operatorContext} expectedArchiveId={reconnectArchive} archiveCwd={session.cwd} onConnected={renderOperatorDraft} />}
-        </div>}
+        </OperatorDraftLine>}
       </div>
 
 

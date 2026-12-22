@@ -244,6 +244,8 @@ class SwarmController {
     }catch(error){throw Error(`${(error as Error).message} Accepted Swarm terminal IDs: ${created.join(', ')||'none'}. No accepted terminal was closed.`);}
   }
   private activeView = new Set<string>();
+  private viewedHere = new Set<string>();
+  private viewedAway = new Set<string>();
   private guardrail: ReturnType<typeof setInterval> | null = null;
   private usageTimer: ReturnType<typeof setInterval> | null = null;
   private offHooks: (() => void) | null = null;
@@ -498,7 +500,14 @@ class SwarmController {
     else void useSwarmStore.getState().releaseInactiveHistory();
   }
 
-  setViewActive(workspaceId: string, active: boolean): void {
+  setViewedAway(workspaceId: string, viewed: boolean): void {
+    if (viewed) this.viewedAway.add(workspaceId); else this.viewedAway.delete(workspaceId);
+    this.setViewActive(workspaceId, this.viewedHere.has(workspaceId));
+  }
+
+  setViewActive(workspaceId: string, here: boolean): void {
+    if (here) this.viewedHere.add(workspaceId); else this.viewedHere.delete(workspaceId);
+    const active = here || this.viewedAway.has(workspaceId);
     if (active) this.activeView.add(workspaceId); else this.activeView.delete(workspaceId);
     this.monitor?.setWorkspaceActive(workspaceId, active);
     this.mail.get(workspaceId)?.setActive(active);

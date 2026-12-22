@@ -22,6 +22,7 @@ Where it lives:
 | Sessions, workspaces and `app.info` | `src/renderer/lib/remote-sessions.ts`, types in `remote-sessions-model.ts` |
 | An agent's chips, its `/` list and files sent to it | `src/renderer/lib/remote-agent.ts` |
 | Swarms, Boards, Memory, the Browser, programs, media, the screen | `src/renderer/lib/remote-studio.ts`, results shaped in `remote-studio-model.ts` |
+| A Swarm watched and run whole from another computer | `src/renderer/lib/remote-swarm.ts`, types and what is sent of a change in `remote-swarm-model.ts` |
 | Git | `src/renderer/lib/remote-git.ts` |
 | Project files and the folder rule | `src/renderer/lib/remote-files.ts`, paths resolved by `src-tauri/src/remote_paths.rs` |
 
@@ -146,6 +147,8 @@ SpaleStudio also sends messages nobody asked for in that moment, as `{"event":{â
 | `kind` | Sent to | When |
 | --- | --- | --- |
 | `swarm` | every connection | a Swarm changed; at most once every 600 ms; read it again with `swarm.list` or `swarm.get` |
+| `swarm-live` | a connection watching Swarms | see `swarm.watch`: only what changed since the last one, gathered over 80 ms |
+| `@later` | the connection that asked | `{ id, done }` or `{ id, error }`: the answer to a `swarm.do` or `swarm.call` that took longer than 15 seconds |
 | `chat` | every connection | a SpaleChat conversation changed; at most once every 600 ms |
 | `spaces` | every connection | a SpaleSpace or a terminal here was opened, closed, renamed or ended, or a SpaleSpace began closing; about 120 ms after the change; read them again with `workspaces.list` and `sessions.list`. Sent since 1.8.102: an older SpaleStudio sends none, so a client still asks it now and then |
 | `chat-events` | a connection watching chats | see `chat.watch`: `{ events: ChatEvent[] }`, the window's own chat events (`src/shared/chat-types.ts`), gathered over 40 ms, the pieces of one answer joined |
@@ -297,6 +300,22 @@ not have them (`chat.watch` is refused as an unknown method); the page then uses
 | `swarm.send` | `{ id, target?, text }`: `target` is `all` (the default), an agent's id or its label | `{ delivery }` |
 | `swarm.stop` | `{ id }` | `safeSwarm`, after a graceful stop that keeps progress |
 | `swarm.resume` | `{ id }` | `safeSwarm` |
+| `swarm.watch` | `{ id?, fresh? }`: `id` is the Swarm looked at, `null` for none; `fresh` asks for everything again | `{ id, n }`, then `swarm-live` pushes. Since 1.8.106 |
+| `swarm.unwatch` | â€” | `true` |
+| `swarm.do` | `{ op, args }` or `{ op, put }`: `op` is one of `SWARM_OPS` | `{ done }`, or `{ "@later": id }` when it takes longer than 15 seconds |
+| `swarm.call` | `{ name, args }` or `{ name, put }`: `name` is one of `SWARM_CALLS` | the same |
+| `swarm.put` | `{ id, text }`: a part, at most 2 MiB, of the JSON of `args` | `{ received }`. `put` of `swarm.do` and `swarm.call` then names that `id`, on the same connection |
+
+`swarm.watch` is what SpaleSwarm itself runs on when it is shown on another computer. The first `swarm-live` has
+`full: true` and `n: 1` and holds everything: the Swarms, their terminals, the questions and approvals that wait, what
+the agents do now. Each next one has `n` one higher and only what changed (`SwarmLive` in `remote-swarm-model.ts`). A
+client that sees a gap in `n` asks again with `fresh: true`. What signs a Swarm's mail (`mailSecret`, `sig`, the nonces)
+and the environment of a terminal are never sent.
+
+`swarm.do` runs what SpaleSwarm does with a Swarm, by the window's own code. `swarm.call` runs the few calls of the
+window SpaleSwarm needs, each with its own check of the arguments: a path must be in a project folder known there (the
+folder rule below, links resolved; a folder picked for a new Swarm is said to be there, and its names can be read), a file is written only into the `.spale` folder of one, and saved history is read,
+never changed. Any other name is refused.
 
 In `swarm.read` a message's `fromAgentId` and `toAgentId` hold who wrote it and whom it is for by label, as the Swarm
 keeps them: `@operator` (the person), `@all`, `SpaleStudio`, or an agent's `label`. They are not agent ids, whatever

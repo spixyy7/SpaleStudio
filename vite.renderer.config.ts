@@ -2,6 +2,7 @@ import { build, defineConfig, type InlineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import fs from 'node:fs';
+import os from 'node:os';
 import ts from 'typescript';
 import { i18nPlugin } from './scripts/i18n/vite-plugin.mjs';
 import { analyse, candidateStrings, parse } from './scripts/i18n/messages.mjs';
@@ -39,19 +40,28 @@ export const WEB_STAND_INS: Record<string, string> = {
   'src/renderer/lib/permission-consent.ts': 'src/web/stand-ins/permission-consent.ts',
   'src/renderer/lib/browser-places.ts': 'src/web/stand-ins/browser-places.ts',
 };
-const standInFor = (file: string): string | undefined => {
-  const own = WEB_STAND_INS[normal(path.relative(__dirname, file))];
+export const SWARM_STAND_INS: Record<string, string> = {
+  'src/renderer/lib/swarm/controller.ts': 'src/renderer/there/stand-ins/controller.ts',
+  'src/renderer/lib/swarm/role-requests.ts': 'src/renderer/there/stand-ins/role-requests.ts',
+  'src/renderer/lib/swarm/workflow-runtime.ts': 'src/renderer/there/stand-ins/workflow-runtime.ts',
+  'src/renderer/lib/permission-consent.ts': 'src/renderer/there/stand-ins/permission-consent.ts',
+  'src/renderer/lib/browser/open-url.ts': 'src/renderer/there/stand-ins/open-url.ts',
+  'src/renderer/components/terminal/TerminalPanel.tsx': 'src/renderer/there/stand-ins/TerminalPanel.tsx',
+  'src/renderer/components/browser/BrowserPanel.tsx': 'src/renderer/there/stand-ins/BrowserPanel.tsx',
+};
+const standInFor = (file: string, all = WEB_STAND_INS): string | undefined => {
+  const own = all[normal(path.relative(__dirname, file))];
   return own ? path.resolve(__dirname, own) : undefined;
 };
 
-function webStandIns(): Plugin {
+export function standIns(all = WEB_STAND_INS): Plugin {
   return {
-    name: 'spale-web-stand-ins',
+    name: 'spale-stand-ins',
     enforce: 'pre',
     async resolveId(source, importer, options) {
       if (!importer || !source.startsWith('.')) return null;
       const found = await this.resolve(source, importer, { ...options, skipSelf: true });
-      const own = found && !found.external ? standInFor(found.id.split('?')[0]) : undefined;
+      const own = found && !found.external ? standInFor(found.id.split('?')[0], all) : undefined;
       return own ?? null;
     },
   };
@@ -118,7 +128,11 @@ function webLocale(): Plugin {
   };
 }
 
-function webConfig(mode: string, define: Record<string, string>, outDir: string, alone: boolean): InlineConfig {
+type PageConfig = (mode: string, define: Record<string, string>, outDir: string, alone: boolean) => InlineConfig;
+const webConfig: PageConfig = (mode, define, outDir, alone) => pageConfig(mode, define, outDir, alone, { web: WEB_PAGE }, [standIns(), webLocale()]);
+const swarmConfig: PageConfig = (mode, define, outDir, alone) => pageConfig(mode, define, outDir, alone, { there: path.resolve(__dirname, 'src/renderer/there.html') }, [standIns(SWARM_STAND_INS)]);
+
+function pageConfig(mode: string, define: Record<string, string>, outDir: string, alone: boolean, input: Record<string, string>, own: Plugin[]): InlineConfig {
   return {
     configFile: false,
     mode,
@@ -126,14 +140,14 @@ function webConfig(mode: string, define: Record<string, string>, outDir: string,
     base: './',
     publicDir: alone ? path.resolve(__dirname, 'src/renderer/public') : false,
     logLevel: alone ? 'info' : 'warn',
-    plugins: [webStandIns(), webLocale(), i18nPlugin(), react()],
+    plugins: [...own, i18nPlugin(), react()],
     define,
     resolve: { alias: { '@shared': path.resolve(__dirname, 'src/shared') } },
     build: {
       outDir,
       emptyOutDir: alone,
       sourcemap: mode !== 'production',
-      rollupOptions: { input: { web: WEB_PAGE }, output: { manualChunks } },
+      rollupOptions: { input, output: { manualChunks } },
       chunkSizeWarningLimit: 900,
     },
   };
@@ -168,7 +182,34 @@ function webPage(mode: string, define: Record<string, string>): Plugin {
     async closeBundle() {
       if (!written) return;
       written = false;
-      await build(webConfig(mode, define, outDir, false));
+      for (const page of [webConfig, swarmConfig]) await build(page(mode, define, outDir, false));
+    },
+  };
+}
+
+const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+
+function swarmPageInDev(mode: string, define: Record<string, string>): Plugin {
+  return {
+    name: 'spale-swarm-page-dev',
+    apply: 'serve',
+    configureServer(server) {
+      const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spalestudio-swarm-page-'));
+      let built: Promise<unknown> | null = null;
+      server.watcher.on('change', (file) => { if (/[\\/]src[\\/](renderer|shared)[\\/]/.test(file)) built = null; });
+      server.httpServer?.once('close', () => fs.rmSync(outDir, { recursive: true, force: true, maxRetries: 5 }));
+      server.middlewares.use((req, res, next) => {
+        const name = decodeURIComponent((req.url ?? '').split('?')[0]).replace(/^\/+/, '');
+        if (name !== 'there.html' && !name.startsWith('there-assets/')) { next(); return; }
+        const config = swarmConfig(mode, define, outDir, false);
+        built ??= build({ ...config, logLevel: 'error', build: { ...config.build, assetsDir: 'there-assets' } }).catch((failure) => { built = null; throw failure; });
+        void built.then(() => {
+          const file = path.resolve(outDir, name);
+          if (!file.startsWith(outDir + path.sep) || !fs.existsSync(file)) { next(); return; }
+          res.setHeader('Content-Type', TYPES[path.extname(file)] ?? 'application/octet-stream');
+          fs.createReadStream(file).pipe(res);
+        }, next);
+      });
     },
   };
 }
@@ -179,12 +220,13 @@ export default defineConfig(({ mode }) => {
     __SPALE_RELEASE__: JSON.stringify('spalestudio@' + appVersion),
   };
   // The page alone, for its browser check (scripts/check-web-client-browser.cjs): faster than building the app too.
-  if (process.env.SPALE_WEB_PAGE_ONLY === '1') {
-    const { configFile: _none, ...alone } = webConfig(mode, define, path.resolve(__dirname, 'dist/renderer'), true);
+  const page = process.env.SPALE_WEB_PAGE_ONLY === '1' ? webConfig : process.env.SPALE_SWARM_PAGE_ONLY === '1' ? swarmConfig : null;
+  if (page) {
+    const { configFile: _none, ...alone } = page(mode, define, path.resolve(__dirname, 'dist/renderer'), true);
     return alone;
   }
   return {
-    plugins: [i18nPlugin(), appLocaleWithoutPageTexts(), react(), webPage(mode, define)],
+    plugins: [i18nPlugin(), appLocaleWithoutPageTexts(), react(), webPage(mode, define), swarmPageInDev(mode, define)],
     define,
     root: path.resolve(__dirname, 'src/renderer'),
     base: './',

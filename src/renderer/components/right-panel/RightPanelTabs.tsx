@@ -31,13 +31,14 @@ const TABS: TabDef[] = [
 
 interface RightPanelTabsProps {
   view: RightPanelView;
+  only?: readonly RightPanelView[];
   available: Record<RightPanelView, boolean>;
   onSelect: (view: RightPanelView) => void;
   onHide: () => void;
   hideTitle: string;
 }
 
-export const RightPanelTabs: React.FC<RightPanelTabsProps> = ({ view, available, onSelect, onHide, hideTitle }) => {
+export const RightPanelTabs: React.FC<RightPanelTabsProps> = ({ view, only, available, onSelect, onHide, hideTitle }) => {
   const tabsRef = useRef<HTMLDivElement>(null);
   const wheelBurst = useRef({ lastAt: -Infinity, delta: 0, handled: false });
   useEffect(() => {
@@ -70,7 +71,7 @@ export const RightPanelTabs: React.FC<RightPanelTabsProps> = ({ view, available,
   return (
   <div className="rp-strip">
     <div ref={tabsRef} className="rp-tabs" role="tablist" aria-label="Right panel view">
-      {TABS.filter((t) => !t.hideWhenUnavailable || available[t.view]).map((t) => {
+      {TABS.filter((t) => (!only || only.includes(t.view)) && (!t.hideWhenUnavailable || available[t.view])).map((t) => {
         const enabled = available[t.view];
         const active = view === t.view;
         const title = enabled ? t.tooltip : `Open a workspace to use ${t.label}`;
