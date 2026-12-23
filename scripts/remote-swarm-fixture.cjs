@@ -13,6 +13,8 @@ if(there){
   remoteControlNotify:async e=>{parent.__fixture.arrive({event:copy(e)});},
   getSettings:async()=>null,getHomePath:async()=>'C:\\Users\\harbour',getPlatform:async()=>'win32',
   onTerminalData:cb=>{data.add(cb);return()=>data.delete(cb)},terminalWrite:async(id,text)=>{f.native.push(['terminalWrite',id,text]);return true;},
+  terminalResize:async(id,cols,rows)=>{f.native.push(['terminalResize',id,cols,rows]);return true;},
+  providerHistoryRead:async({id,cursor})=>{const all=f.talks?.[id];if(!all)throw new Error('Provider conversation not found');return{messages:all.slice(Number(cursor)||0),nextCursor:String(all.length),more:false};},
   terminalHistoryClaim:async()=>({ok:true}),agentSessionHistory:async()=>({ok:true}),terminalContinuation:async key=>({historyKey:key,archiveIds:[]}),
   fsStat:async p=>/\.\w+$/.test(p)?{exists:true,isFile:true,isDirectory:false,size:24,modifiedAt:now}:{exists:true,isFile:false,isDirectory:true,size:0,modifiedAt:now},
   fsReadFile:async p=>({content:'const boats = [\'two\'];\n',encoding:'utf-8',size:24,modifiedAt:now,path:p,isBinary:false}),
@@ -32,8 +34,11 @@ if(there){
  const {useToastStore}=await import('/stores/toast-store.ts');
  const {swarmController}=await import('/lib/swarm/controller.ts');
  const {agentSessions}=await import('/lib/remote-sessions.ts');
+ const talk=await import('/lib/tile-conversation.ts');
+ f.talks={};f.talkOf=(session,cli,id,messages)=>{f.talks[id]=messages;talk.seedTileConversation(session,session,cli,id);return true;};f.turn=(session,cli,state)=>talk.observeTileTurnState(session,session,cli,state,Date.now());
  f.screens=(await import('/lib/agent-screen.ts')).useAgentScreenStore;
  const io=await import('/lib/terminal-io.ts');
+ f.lent=await import('/lib/lent-size.ts');
  const {Terminal}=await import('@xterm/xterm');const {SerializeAddon}=await import('@xterm/addon-serialize');
  const agent=(ws,n,label,role,cli,o={})=>({id:ws+'-a'+n,workspaceId:ws,label,role,agentType:cli,autoApprove:false,launchMode:'normal',status:'running',paneId:'p'+n,sessionId:ws+'-s'+n,historyKey:ws+'-h'+n,cwd:root,startedAt:now-60000,createdAt:now-60000,lastActivityAt:now,...o});
  const message=(ws,n,from,text,o={})=>({id:ws+'-m'+n,workspaceId:ws,fromAgentId:ws+'-a'+from,fromAgentLabel:from===1?'Coordinator':'Builder 1',content:text,timestamp:now-50000+n*1000,type:'message',read:false,sig:'secret-signature',...o});
@@ -84,6 +89,7 @@ if(there){
   clipboardWriteText:async t=>{f.clip=t;return true;},
   remoteCall:async(name,method,params)=>{f.asked.push([method,copy(params)]);if(f.cut)throw new Error('The connection to Harbour ended.');
    if(f.older&&/^swarm\.(watch|unwatch|put|do|call)$/.test(method))throw new Error('Error: This SpaleStudio does not do that.');
+   if(f.older&&method==='terminal.watch')params={sessionId:params.sessionId};
    const id=++seq;return new Promise((yes,no)=>{waits.set(id,{yes,no});f.harbour.request({conn:7,request:copy({id,method,params})});});}});
  Object.defineProperty(f,'harbour',{get:()=>document.querySelector('iframe[src*=there]:not(.rst-swarm)').contentWindow.__fixture});
  const {useSettingsStore}=await import('/stores/settings-store.ts');

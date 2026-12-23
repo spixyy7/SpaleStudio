@@ -66,7 +66,7 @@ export interface RemoteSession {
 
 export interface RemoteLive { since?: number; tokens?: string; thinking?: boolean; writing?: boolean; doing?: string; said?: string }
 
-export interface RemoteWorkspace { id: string; name: string; path: string | null; sessionIds: string[] }
+export interface RemoteWorkspace { id: string; name: string; path: string | null; sessionIds: string[]; setup?: true }
 
 export interface RemoteTranscriptPage { items: RemoteItem[]; cursor: string; more: boolean; reset: boolean; truncated: boolean }
 
@@ -384,11 +384,11 @@ function sharedFolder(sessions: readonly TerminalSession[]): string | null {
  * What another computer's sidebar shows of this one, as one string: the SpaleSpaces open here and the terminals, each
  * with what its row is drawn from. When it changes, the computers linked to this one are told at once (`spaces`).
  */
-export function spacesMark(entries: readonly Pick<OpenEntry, 'key' | 'name' | 'workspaceId' | 'swarmWorkspaceId' | 'contents'>[],
+export function spacesMark(entries: readonly Pick<OpenEntry, 'key' | 'name' | 'workspaceId' | 'swarmWorkspaceId' | 'contents' | 'spaceDraftId'>[],
   closing: Readonly<Record<string, string>>,
   sessions: readonly Pick<TerminalSession, 'id' | 'name' | 'workspaceId' | 'cliId' | 'isActive' | 'runtimeState' | 'launchState' | 'background'>[]): string {
   return JSON.stringify([
-    entries.map((one) => [one.key, one.name, one.workspaceId ?? '', one.swarmWorkspaceId ?? '', one.contents.join(','), one.key in closing]),
+    entries.map((one) => [one.key, one.name, one.workspaceId ?? '', one.swarmWorkspaceId ?? '', one.contents.join(','), one.key in closing, !!one.spaceDraftId]),
     sessions.map((one) => [one.id, one.name, one.workspaceId ?? '', one.cliId ?? '', one.isActive, one.runtimeState ?? '', one.launchState ?? '', !!one.background]),
   ]);
 }
@@ -422,6 +422,7 @@ export function remoteWorkspaces(input: {
       name: entry.name,
       path: sharedFolder(own) ?? (entry.swarmWorkspaceId ? input.swarmRoots[entry.swarmWorkspaceId] ?? null : null),
       sessionIds: [...new Set(own.map(session => session.id))],
+      ...(entry.spaceDraftId ? { setup: true as const } : {}),
     });
   }
   const rest = input.sessions.filter(session => input.listed.has(session.id) && !claimed.has(session.id));

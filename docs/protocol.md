@@ -312,7 +312,9 @@ the agents do now. Each next one has `n` one higher and only what changed (`Swar
 client that sees a gap in `n` asks again with `fresh: true`. What signs a Swarm's mail (`mailSecret`, `sig`, the nonces)
 and the environment of a terminal are never sent.
 
-`swarm.do` runs what SpaleSwarm does with a Swarm, by the window's own code. `swarm.call` runs the few calls of the
+`swarm.do` runs what SpaleSwarm does with a Swarm, by the window's own code. Its `attach`, sent when a Swarm is opened
+from elsewhere, takes up one whose agents run and starts none: a Swarm that is stopped there stays stopped (since
+1.8.107; 1.8.106 resumed its agents). `swarm.call` runs the few calls of the
 window SpaleSwarm needs, each with its own check of the arguments: a path must be in a project folder known there (the
 folder rule below, links resolved; a folder picked for a new Swarm is said to be there, and its names can be read), a file is written only into the `.spale` folder of one, and saved history is read,
 never changed. Any other name is refused.
@@ -327,13 +329,20 @@ their `sessionId`; `swarm.read` has it.
 | Method | Params | Result |
 | --- | --- | --- |
 | `terminal.list` | — | an array of `{ id, name, type, cliId, isActive }` |
-| `terminal.watch` | `{ sessionId }` | `true`, then pushes (below) |
+| `terminal.watch` | `{ sessionId, cols?, rows? }`: `cols` 20 to 400 and `rows` 5 to 200, the size of the place it is shown in (since 1.8.107); any other size is ignored | `true`, then pushes (below) |
 | `terminal.unwatch` | `{ sessionId }` | `true` |
 | `terminal.write` | `{ sessionId, data }`: at most 8000 characters, typed as is | `true` |
 
 `terminal.watch` first pushes `{kind:"terminal", sessionId, screen, cols, rows}`, the whole screen with up to 500
 lines of scrollback as terminal text, then `{kind:"terminal-data", sessionId, data, cols, rows}` with what the
 terminal printed since, at most every 40 ms. When more than 1 MiB is waiting, a new `terminal` push replaces it.
+
+A watcher that says a size is lent the terminal: its process and its screen take that size, and the tile there shows
+all of it scaled down (`lib/lent-size.ts`). It gets its own size back when the watcher stops, goes away or does not renew,
+and when the person there presses or types in it. Asking again with the same size, as a renewal does, does not take it
+once more; another size does, and so does `terminal.write` from that watcher. With several watchers the last one that
+asked or wrote has it. `cols` and `rows` of the pushes always say the size it really has, so a client draws by them. A
+client that says no size changes nothing there.
 
 ### Sessions and workspaces (`remote-sessions.ts`)
 
@@ -342,9 +351,12 @@ Types are in `src/renderer/lib/remote-sessions-model.ts`.
 | Method | Params | Result |
 | --- | --- | --- |
 | `app.info` | — | see "Versions and features" |
-| `workspaces.list` | — | `{ workspaces: RemoteWorkspace[] }`: `{ id, name, path, sessionIds }`; `path` is the folder all of a workspace's terminals stand in, else a Swarm's folder, else `null`. One the person is closing is left out at once, as it is from the screen there, while its programs end (since 1.8.102) |
+| `workspaces.list` | — | `{ workspaces: RemoteWorkspace[] }`: `{ id, name, path, sessionIds, setup? }`; `setup: true` is a SpaleSpace that is open there and not started: its screen is "New SpaleSpace" and the saved ones (since 1.8.107); `path` is the folder all of a workspace's terminals stand in, else a Swarm's folder, else `null`. One the person is closing is left out at once, as it is from the screen there, while its programs end (since 1.8.102) |
 | `workspaces.rename` | `{ workspaceId, name }`: the `id` of `workspaces.list`, a name of at most 60 characters that no other one has (since 1.8.96) | `{ ok: true }` |
 | `workspaces.show` | `{ workspaceId }`: brings a workspace with terminals to the screen there, as a press on it in the sidebar does, so that `session.create` can open a tab in it (since 1.8.96) | `{ ok: true }` |
+| `workspaces.saved` | — (since 1.8.107) | `{ saved: { id, name, lastOpened, pinned, projectName, terminals, open }[] }`: the saved SpaleSpaces of the project open there, the newest first, at most 100; `terminals` is `null` when it is not known |
+| `workspaces.start` | `{ workspaceId, name?, count, allocation?, commands?, cwd?, permission? }`: starts one with `setup: true` there, by its own setup (since 1.8.107). `count` is 1 to 30 terminals; `allocation` says how many of them each agent gets, by its CLI's id, `shell:powershell` or the `id` of a row of `commands` (`{ id: "custom:…", command }`, at most 20), the rest are plain; `permission` as in `session.create`; `cwd` is a full path of a folder that is there; without it its terminals open where a terminal there does | `{ ok: true }` once its first terminal is open, or after 40 s while it still starts; the error is the one its setup shows there. Its `id` stays the same; started in a SpaleStudio before 1.8.107 it gets a new one |
+| `workspaces.openSaved` | `{ workspaceId, savedId }`: opens a saved SpaleSpace in one with `setup: true`, or goes to it when it is open already (since 1.8.107) | `{ ok: true, workspaceId }`: where it is now |
 | `sessions.list` | — | `{ sessions: RemoteSession[] }` |
 | `session.transcript` | `{ sessionId, after?, limit? }`: `limit` 1 to 200, 60 when left out; `after` is a `cursor` from an earlier page | `RemoteTranscriptPage`: `{ items: RemoteItem[], cursor, more, reset, truncated }` |
 | `session.send` | `{ sessionId, text }` | `{ ok: true }`; refused while the agent is asking something |

@@ -9,7 +9,7 @@ import { stepStage, useStageStore } from '../stores/stage-store';
 import { useSwarmStore } from '../stores/swarm-store';
 import { useThemeStore } from '../stores/theme-store';
 import { host, own } from './link';
-import { isStarted, linkedAgain, look, useThere, wire } from './live';
+import { asThere, isStarted, linkedAgain, look, useThere, wire } from './live';
 import './there.css';
 
 const sameLook = () => {
@@ -67,6 +67,7 @@ const nameOf = (pick: SwarmPick): string => (pick === null ? '' : pick === 'new'
 
 let going: string | null = null;
 function show(pick: SwarmPick): void {
+  if (pick && pick !== 'new') asThere(pick.id);
   if (nameOf(pickNow()) === nameOf(pick) && useOpenWorkspacesStore.getState().entries.length === 1) return;
   going = nameOf(pick);
   const scope = pick && pick !== 'new' ? pick.id : `swarm-${crypto.randomUUID()}`;
@@ -99,7 +100,7 @@ export const ThereApp: React.FC = () => {
   const older = useThere((state) => state.older);
   const [tries, setTries] = useState(0);
   const row = useOpenWorkspacesStore((state) => state.entries.find((one) => one.key === state.activeKey));
-  const popout = useMemo(() => (row ? { rowKey: row.key, scope: row.swarmWorkspaceId ?? null } : undefined), [row?.key, row?.swarmWorkspaceId]);
+  const popout = useMemo(() => (row ? { rowKey: row.key, scope: row.swarmWorkspaceId ?? null, elsewhere: true } : undefined), [row?.key, row?.swarmWorkspaceId]);
   useEffect(() => {
     const page = host.page;
     if (!page) return undefined;

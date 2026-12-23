@@ -24,6 +24,7 @@ import { chatListed, remoteChatMethods } from './remote-chat';
 import { remoteSwarmMethods } from './remote-swarm';
 import { useEnhancedWorkspaceStore } from '../stores/enhanced-workspace-store';
 import { offscreenSerializer, offscreenTerminal } from './offscreen-screens';
+import { askedSize, lendSize, lentTo, takeSizeBack, type TerminalSize } from './lent-size';
 import { detectShellsOnce } from './detected-shells';
 import type { SwarmAgentConfig, SwarmRole } from './swarm/types';
 
@@ -84,7 +85,7 @@ async function chatProviders() {
   return chat.providers.length ? chat.providers : chat.loadProviders();
 }
 
-interface Watcher { renewed: number; ready: boolean; queue: string[]; bytes: number; size: string; timer: ReturnType<typeof setInterval>; untap: () => void }
+interface Watcher { asked?: TerminalSize; renewed: number; ready: boolean; queue: string[]; bytes: number; size: string; timer: ReturnType<typeof setInterval>; untap: () => void }
 const watchers = new Map<string, Watcher>();
 const MAX_QUEUED = 1 << 20;
 const outbox = new Map<number, Promise<unknown>>();
@@ -105,6 +106,7 @@ function stopWatch(key: string): void {
   if (!watcher) return;
   clearInterval(watcher.timer); watcher.untap(); watchers.delete(key);
   const conn = key.slice(0, key.indexOf(':'));
+  takeSizeBack(key.slice(conn.length + 1), key);
   if (![...watchers.keys()].some((k) => k.startsWith(`${conn}:`))) outbox.delete(Number(conn));
 }
 function snapshot(conn: number, sessionId: string, watcher: Watcher): void {
@@ -121,10 +123,14 @@ function snapshot(conn: number, sessionId: string, watcher: Watcher): void {
   if (term && addon) term.write('', () => { let screen = ''; try { screen = addon.serialize({ scrollback: 500 }); } catch { screen = recentRawOutput(sessionId); } send(screen); });
   else send(recentRawOutput(sessionId));
 }
-function watch(conn: number, sessionId: string): void {
+function lend(key: string, sessionId: string, watcher: Watcher, asked: TerminalSize | null): void {
+  if (!asked || (watcher.asked?.cols === asked.cols && watcher.asked.rows === asked.rows)) return;
+  if (lendSize(sessionId, key, asked)) watcher.asked = asked;
+}
+function watch(conn: number, sessionId: string, asked: TerminalSize | null): void {
   const key = `${conn}:${sessionId}`;
   const existing = watchers.get(key);
-  if (existing) { existing.renewed = Date.now(); return; }
+  if (existing) { existing.renewed = Date.now(); lend(key, sessionId, existing, asked); return; }
   const watcher: Watcher = { renewed: Date.now(), ready: false, queue: [], bytes: 0, size: '', untap: () => undefined, timer: setInterval(() => {
     if (Date.now() - watcher.renewed > 45_000 || !useTerminalStore.getState().sessions.some((s) => s.id === sessionId)) { stopWatch(key); return; }
     if (!watcher.ready) return;
@@ -142,6 +148,7 @@ function watch(conn: number, sessionId: string): void {
     if (watcher.bytes > MAX_QUEUED) { watcher.ready = false; snapshot(conn, sessionId, watcher); }
   });
   watchers.set(key, watcher);
+  lend(key, sessionId, watcher, asked);
   snapshot(conn, sessionId, watcher);
 }
 
@@ -195,13 +202,16 @@ const methods: Record<string, (p: Params, conn: number) => Promise<unknown> | un
   'terminal.watch': (p, conn) => {
     const sessionId = str(p.sessionId, 200);
     if (!useTerminalStore.getState().sessions.some((s) => s.id === sessionId)) throw new Error('That terminal is not here any more.');
-    watch(conn, sessionId);
+    watch(conn, sessionId, askedSize(p.cols, p.rows));
     return true;
   },
   'terminal.unwatch': (p, conn) => { stopWatch(`${conn}:${str(p.sessionId, 200)}`); return true; },
-  'terminal.write': (p) => {
+  'terminal.write': (p, conn) => {
     const sessionId = str(p.sessionId, 200);
     if (!useTerminalStore.getState().sessions.some((s) => s.id === sessionId && s.isActive)) throw new Error('That terminal is not running here.');
+    const key = `${conn}:${sessionId}`;
+    const asked = watchers.get(key)?.asked;
+    if (asked && lentTo(sessionId) !== key) lendSize(sessionId, key, asked);
     writeTerminal(sessionId, str(p.data, 8000));
     return true;
   },

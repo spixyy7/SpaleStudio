@@ -305,9 +305,11 @@ function opsOf(helpers: { files: (root: string, files: Array<{ name: string; dat
     ...each(CONTROLLER_OPS, (op) => ([ws, ...rest]: Args) =>
       (swarmController[op] as unknown as (...a: Args) => unknown).call(swarmController, swarmOf(ws).workspaceId, ...rest)),
     attach: async ([ws]) => {
-      const { workspaceId } = swarmOf(ws);
+      const { workspaceId, agents } = swarmOf(ws);
+      const running = new Set(useTerminalStore.getState().sessions.flatMap((session) => (session.isActive ? [session.id] : [])));
+      if (!agents.some((agent) => agent.sessionId && running.has(agent.sessionId))) return;
       useOpenWorkspacesStore.getState().createSwarmWorkspace(workspaceId, false);
-      await swarmController.attach(workspaceId, { resumeSessions: true });
+      await swarmController.attach(workspaceId, { resumeSessions: false });
     },
     stopAll: ([ws, value]) => {
       const { agentIds, ...options } = (value ?? {}) as Omit<StopOptions, 'agentIds'> & { agentIds?: string[] };

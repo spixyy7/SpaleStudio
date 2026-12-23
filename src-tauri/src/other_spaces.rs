@@ -55,7 +55,9 @@ fn spaces_of(answer: &Value, sessions: &Value) -> Vec<Value> {
             "id": id, "name": printable(row["name"].as_str().unwrap_or_default(), 80), "cli": word(&row["cliId"]), "state": word(&row["state"]),
         })).collect();
         let swarm = terminals.iter().find_map(|one| known.get(one).and_then(|row| id(&row["swarm"]["id"])));
-        Some(json!({ "id": id(&row["id"])?, "name": if name.is_empty() { "SpaleSpace".to_string() } else { name }, "terminals": terminals, "shells": shells, "swarm": swarm }))
+        let mut space = json!({ "id": id(&row["id"])?, "name": if name.is_empty() { "SpaleSpace".to_string() } else { name }, "terminals": terminals, "shells": shells, "swarm": swarm });
+        if row["setup"] == true { space["setup"] = json!(true); }
+        Some(space)
     }).collect()
 }
 
@@ -168,12 +170,12 @@ mod tests {
         ] });
         let spaces = spaces_of(&json!({ "workspaces": [
             { "id": "open-1", "name": "Harbour\u{1b}[31m notes", "path": "C:\\work\\harbour", "sessionIds": ["t1", 7, "", "t2"], "more": { "a": 1 } },
-            { "name": "no id" }, { "id": "open-2", "name": "  " }, "text", { "id": "open-3", "name": "Crew", "sessionIds": ["t3"] },
+            { "name": "no id" }, { "id": "open-2", "name": "  ", "setup": true }, "text", { "id": "open-3", "name": "Crew", "sessionIds": ["t3"] },
         ] }), &sessions);
         assert_eq!(spaces, vec![
             json!({ "id": "open-1", "name": "Harbour [31m notes", "terminals": ["t1", "t2"], "swarm": null, "shells": [
                 { "id": "t1", "name": "Rey", "cli": "claude", "state": "working" }, { "id": "t2", "name": "Shell", "cli": null, "state": null }] }),
-            json!({ "id": "open-2", "name": "SpaleSpace", "terminals": [], "shells": [], "swarm": null }),
+            json!({ "id": "open-2", "name": "SpaleSpace", "terminals": [], "shells": [], "swarm": null, "setup": true }),
             json!({ "id": "open-3", "name": "Crew", "terminals": ["t3"], "shells": [{ "id": "t3", "name": "Lead", "cli": "codex", "state": "idle" }], "swarm": "swarm-1" }),
         ]);
         assert!(spaces_of(&json!({ "workspaces": "x" }), &sessions).is_empty() && spaces_of(&Value::Null, &Value::Null).is_empty());

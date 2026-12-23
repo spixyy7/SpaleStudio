@@ -27,22 +27,23 @@ export interface SavedListRowProps {
   busy?: boolean;
   openLabel: string;
   openTitle: string;
+  openDisabled?: boolean;
   onOpen: () => void;
-  onDelete: (() => void) | null;
-  deleteTitle: string;
+  onDelete?: (() => void) | null;
+  deleteTitle?: string;
   deleteLabel?: string;
 }
 
 export const SavedListRow: React.FC<SavedListRowProps> = ({
   mark, name, stateLabel, state, tag, when, line, lineEmpty, meta, selected, busy,
-  openLabel, openTitle, onOpen, onDelete, deleteTitle, deleteLabel = 'Delete',
+  openLabel, openTitle, openDisabled, onOpen, onDelete, deleteTitle, deleteLabel = 'Delete',
 }) => (
   <div
     className={`svl-row${selected ? ' is-picked' : ''}${busy ? ' is-busy' : ''}`}
     role="listitem"
     data-state={state}
   >
-    <button type="button" className="svl-main" onClick={onOpen} aria-label={openTitle}>
+    <button type="button" className="svl-main" onClick={onOpen} disabled={openDisabled} aria-label={openTitle}>
       <span className="svl-mark">{mark}</span>
       <span className="svl-text">
         <span className="svl-title">
@@ -56,8 +57,8 @@ export const SavedListRow: React.FC<SavedListRowProps> = ({
       </span>
     </button>
     <span className="svl-acts">
-      <button type="button" className="svl-act is-open" onClick={onOpen} title={openTitle}>{openLabel}</button>
-      <button
+      <button type="button" className="svl-act is-open" onClick={onOpen} disabled={openDisabled} title={openTitle}>{openLabel}</button>
+      {onDelete !== undefined && <button
         type="button"
         className="svl-act is-danger"
         onClick={() => onDelete?.()}
@@ -66,7 +67,7 @@ export const SavedListRow: React.FC<SavedListRowProps> = ({
         aria-label={deleteTitle}
       >
         {deleteLabel}
-      </button>
+      </button>}
     </span>
   </div>
 );

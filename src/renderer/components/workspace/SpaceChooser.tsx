@@ -33,7 +33,7 @@ const NewMark: React.FC<{ size?: number }> = ({ size = 16 }) => (
   </svg>
 );
 
-function openedAt(w: RecentWorkspace): number {
+function openedAt(w: SavedSpace): number {
   const t = Date.parse(w.lastOpened);
   return Number.isFinite(t) ? t : 0;
 }
@@ -54,13 +54,14 @@ function useShellCounts(): Map<string, number> {
 }
 
 const SavedRow: React.FC<{
-  workspace: RecentWorkspace;
+  workspace: SavedSpace;
   shells: number | undefined;
   onScreen: boolean;
   busy: boolean;
+  disabled: boolean;
   onOpen: () => void;
-  onDelete: () => void;
-}> = ({ workspace, shells, onScreen, busy, onOpen, onDelete }) => (
+  onDelete?: () => void;
+}> = ({ workspace, shells, onScreen, busy, disabled, onOpen, onDelete }) => (
   <SavedListRow
     mark={<KindMark kind="space" size={17} />}
     name={workspace.name}
@@ -83,24 +84,25 @@ const SavedRow: React.FC<{
     busy={busy}
     openLabel={onScreen ? 'Go to it' : 'Open'}
     openTitle={onScreen ? `${workspace.name} is already open — go to it` : `Open ${workspace.name}`}
+    openDisabled={disabled}
     onOpen={onOpen}
     onDelete={onDelete}
     deleteTitle={`Delete ${workspace.name}`}
   />
 );
 
-export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBack }) => {
+export type SavedSpace = Pick<RecentWorkspace, 'id' | 'name' | 'lastOpened' | 'pinned' | 'projectName'>;
+
+export const SpaceChooserView: React.FC<{
+  saved: readonly SavedSpace[]; shellCounts: ReadonlyMap<string, number>; openIds: ReadonlySet<string>; elsewhere: number; busy: string | null;
+  there?: { name: string; held: string | null; error: string | null; opening: string | null };
+  onNew: () => void; onOpen: (id: string) => void; onDelete?: (workspace: SavedSpace) => void; onBack?: () => void;
+}> = ({ saved, shellCounts, openIds, elsewhere, busy, there, onNew, onOpen, onDelete, onBack }) => {
   useSwarmStyles();
   useSavedListStyles();
   useSpaceChooserStyles();
-  const workspaces = useEnhancedWorkspaceStore((s) => s.workspaceList);
-  const currentWorkspaceId = useEnhancedWorkspaceStore((s) => s.currentWorkspaceId);
-  const sessions = useTerminalStore(s => s.sessions);
-  const openIds = useMemo(() => new Set(sessions.flatMap(s =>
-    !s.chatOwned && (!s.background || s.workspaceParked) && s.workspaceId ? [s.workspaceId] : [])), [sessions]);
-  const loadWorkspaceList = useEnhancedWorkspaceStore((s) => s.loadWorkspaceList);
-  const shellCounts = useShellCounts();
-  const [busy, setBusy] = useState<string | null>(null);
+  const records = useMemo(() => [...saved].sort((a, b) => openedAt(b) - openedAt(a)), [saved]);
+  const held = !!there && (!!there.held || !!there.opening);
   const [listOpen, setListOpen] = useState(true);
   const listId = useId();
   const listRef = useRef<HTMLElement>(null);
@@ -112,40 +114,6 @@ export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBac
       listRef.current?.scrollIntoView({ block: 'nearest' });
     });
   };
-
-  useEffect(() => { void loadWorkspaceList(); }, [loadWorkspaceList]);
-
-  const records = useMemo(
-    () => [...workspaces].sort((a, b) => openedAt(b) - openedAt(a)),
-    [workspaces],
-  );
-  const elsewhere = useMemo(
-    () => records.filter((w) => w.id !== currentWorkspaceId).length,
-    [records, currentWorkspaceId],
-  );
-
-  const remove = useCallback(async (w: RecentWorkspace) => {
-    if (busy) return;
-    const open = openIds.has(w.id);
-    const ok = await window.spalestudio.showConfirmDialog(
-      'Delete workspace',
-      `Delete the saved workspace "${w.name}"? Its saved layout, terminals and open files are removed.${open ? ' It is open, so it closes and its terminals end.' : ''} This cannot be undone.`,
-      'Delete',
-    );
-    if (!ok) return;
-    setBusy(w.id);
-    try {
-      const result = await deleteSavedWorkspace(w.id);
-      if (result !== 'kept-open') {
-        useToastStore.getState().addToast(
-          result === 'deleted' ? 'info' : 'error',
-          result === 'deleted' ? `Deleted workspace "${w.name}".` : `Could not delete workspace "${w.name}".`,
-        );
-      }
-    } finally {
-      setBusy(null);
-    }
-  }, [busy, openIds]);
 
   return (
     <div className="ssw-root spc-in">
@@ -172,6 +140,9 @@ export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBac
               <span className="ssw-hero-mark"><KindMark kind="space" size={26} /></span>
               <h2>Open <em>SpaleSpace</em></h2>
               <p>Pick how you want to start. Nothing opens or runs until you choose.</p>
+              {there && <p className="ssp-there">{there.held ?? `It runs on ${there.name}, in the SpaleStudio there. You see it here as it works.`}</p>}
+              {there?.opening && <p className="ssp-there" role="status">{there.opening}</p>}
+              {there?.error && <p className="ssp-there is-bad" role="alert">{there.error}</p>}
             </header>
 
 <div className="ssp-cards">
@@ -180,6 +151,7 @@ export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBac
                     className="ssp-card"
                     style={{ '--card-hue': HUE_NEW } as React.CSSProperties}
                     onClick={onNew}
+                    disabled={held}
                     aria-label="New SpaleSpace"
                   >
                     <span className="ssp-card-edge" aria-hidden />
@@ -209,7 +181,9 @@ export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBac
                       <span className="ssp-card-id">
                         <b>Saved SpaleSpaces</b>
                         <span className="ssp-card-desc">
-                          {elsewhere < records.length
+                          {there
+                            ? `Everything launched on ${there.name}. Opening one brings its shells and files back there.`
+                            : elsewhere < records.length
                             ? elsewhere === 0
                               ? 'The only one saved is the one already on screen. It is listed here with what it holds, and this is where it is deleted from.'
                               : `${elsewhere} other than the one on screen. Opening one keeps your other SpaleSpaces running separately.`
@@ -256,7 +230,8 @@ export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBac
                             onScreen={openIds.has(w.id)}
                             busy={busy === w.id}
                             onOpen={() => onOpen(w.id)}
-                            onDelete={() => { void remove(w); }}
+                            disabled={held}
+                            onDelete={onDelete ? () => onDelete(w) : undefined}
                           />
                         ))}
                       </SavedList>
@@ -267,6 +242,52 @@ export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBac
         </div>
       </div>
     </div>
+  );
+};
+
+export const SpaceChooser: React.FC<SpaceChooserProps> = ({ onNew, onOpen, onBack }) => {
+  const workspaces = useEnhancedWorkspaceStore((s) => s.workspaceList);
+  const currentWorkspaceId = useEnhancedWorkspaceStore((s) => s.currentWorkspaceId);
+  const sessions = useTerminalStore(s => s.sessions);
+  const openIds = useMemo(() => new Set(sessions.flatMap(s =>
+    !s.chatOwned && (!s.background || s.workspaceParked) && s.workspaceId ? [s.workspaceId] : [])), [sessions]);
+  const loadWorkspaceList = useEnhancedWorkspaceStore((s) => s.loadWorkspaceList);
+  const shellCounts = useShellCounts();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => { void loadWorkspaceList(); }, [loadWorkspaceList]);
+
+  const elsewhere = useMemo(
+    () => workspaces.filter((w) => w.id !== currentWorkspaceId).length,
+    [workspaces, currentWorkspaceId],
+  );
+
+  const remove = useCallback(async (w: SavedSpace) => {
+    if (busy) return;
+    const open = openIds.has(w.id);
+    const ok = await window.spalestudio.showConfirmDialog(
+      'Delete workspace',
+      `Delete the saved workspace "${w.name}"? Its saved layout, terminals and open files are removed.${open ? ' It is open, so it closes and its terminals end.' : ''} This cannot be undone.`,
+      'Delete',
+    );
+    if (!ok) return;
+    setBusy(w.id);
+    try {
+      const result = await deleteSavedWorkspace(w.id);
+      if (result !== 'kept-open') {
+        useToastStore.getState().addToast(
+          result === 'deleted' ? 'info' : 'error',
+          result === 'deleted' ? `Deleted workspace "${w.name}".` : `Could not delete workspace "${w.name}".`,
+        );
+      }
+    } finally {
+      setBusy(null);
+    }
+  }, [busy, openIds]);
+
+  return (
+    <SpaceChooserView saved={workspaces} shellCounts={shellCounts} openIds={openIds} elsewhere={elsewhere} busy={busy}
+      onNew={onNew} onOpen={onOpen} onDelete={(w) => { void remove(w); }} onBack={onBack} />
   );
 };
 

@@ -20,7 +20,7 @@ import { onSwarmEvent } from '../../lib/swarm/swarm-events';
 import {useRestoredSwarmViews,restoredSwarmKey} from '../../lib/automation-restored-views';
 
 
-export interface SwarmPopoutTarget { rowKey: string; scope: string | null }
+export interface SwarmPopoutTarget { rowKey: string; scope: string | null; elsewhere?: boolean }
 export const SwarmPanel:React.FC<{reviewedRestore?:boolean;restoreViewsToken?:string;popout?:SwarmPopoutTarget}>=({reviewedRestore,restoreViewsToken,popout})=>{
   const project=useProjectStore(s=>s.currentProject?.metadata.id);
   const activeScope=useOpenWorkspacesStore(s=>s.entries.find(e=>e.key===s.activeKey)?.swarmWorkspaceId);
@@ -42,10 +42,10 @@ const OrdinarySwarmPanel: React.FC<{reviewedScope?:string;popout?:SwarmPopoutTar
   const scope = retained.current.scope ?? undefined;
   if (!reviewedScope&&activeRow && !activeRow.contents.includes('swarm')
     && !window.spalestudio?.isFloatingWindow?.()) return null;
-  return <SwarmPanelContent key={`${projectId ?? ''}/${scope ?? `legacy:${retained.current.rowKey ?? ''}`}`} scope={scope} legacyOwnerKey={!scope ? retained.current.rowKey : undefined} ownerRowKey={popout?.rowKey} onBackToType={onBackToType} />;
+  return <SwarmPanelContent key={`${projectId ?? ''}/${scope ?? `legacy:${retained.current.rowKey ?? ''}`}`} scope={scope} legacyOwnerKey={!scope ? retained.current.rowKey : undefined} ownerRowKey={popout?.rowKey} elsewhere={popout?.elsewhere} onBackToType={onBackToType} />;
 };
 
-const SwarmPanelContent: React.FC<{ scope?: string; legacyOwnerKey?: string; ownerRowKey?: string; onBackToType?: () => void }> = ({ scope, legacyOwnerKey, ownerRowKey, onBackToType }) => {
+const SwarmPanelContent: React.FC<{ scope?: string; legacyOwnerKey?: string; ownerRowKey?: string; elsewhere?: boolean; onBackToType?: () => void }> = ({ scope, legacyOwnerKey, ownerRowKey, elsewhere, onBackToType }) => {
   const gridWorkspaceId = useEnhancedWorkspaceStore((s) => s.currentWorkspaceId);
   const workspaceId = scope ?? gridWorkspaceId ?? currentSwarmWorkspaceId();
   const projectId = useProjectStore(s => s.currentProject?.metadata.id ?? null);
@@ -239,7 +239,7 @@ const SwarmPanelContent: React.FC<{ scope?: string; legacyOwnerKey?: string; own
     return (
       <div className="ssv-panel">
         <div className={`ssv-panel-view${preparing ? ' is-preparing' : ''}`} aria-hidden={!!preparing || undefined} {...(preparing ? { inert: '' } as object : {})}>
-          <SwarmView swarm={openSwarm} isActive={isActive && !preparing} />
+          <SwarmView swarm={openSwarm} isActive={isActive && !preparing} elsewhere={elsewhere} />
           <SwarmChoiceDialog swarm={openSwarm} active={isActive && !preparing} />
         </div>
         {preparing && <div className="ssv-launch-overlay"><SwarmLaunchScreen swarm={openSwarm} progress={preparing} onOpenAnyway={() => setPreparing(null)} /></div>}

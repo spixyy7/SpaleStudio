@@ -1359,7 +1359,9 @@ export function wireOpenWorkspaces(): void {
     const { id, name } = currentWorkspace();
     if (id && workspaceTerminals(useTerminalStore.getState().sessions, id, id).length) {
       const alreadyOwned = ow.entries.some(row => row.workspaceId === id && row.contents.includes('terminals'));
-      ow.ensureWorkspaceRow(id, name, !alreadyOwned && !ow.activeKey);
+      const active = ow.entries.find(row => row.key === ow.activeKey);
+      const begun = !!active && !active.spaceDraftId && !active.workspaceId && active.contents.includes('terminals');
+      ow.ensureWorkspaceRow(id, name, !alreadyOwned && (!ow.activeKey || begun));
     }
     syncTerminalRows();
     for (const k of TOOL_KINDS) if (lastPresent[k]) ow.noteOpened(k);

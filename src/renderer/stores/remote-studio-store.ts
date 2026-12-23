@@ -17,6 +17,7 @@ interface RemoteStudioState {
   pick: RemotePick;
   open: (computer: SshComputer, space?: OtherSpace | null, pick?: RemotePick) => void;
   go: (pick: RemotePick) => void;
+  follow: (from: string, space: OtherSpace) => void;
   everySpace: () => void;
   close: () => void;
 }
@@ -33,6 +34,7 @@ export const useRemoteStudio = create<RemoteStudioState>((set) => ({
     set({ computer, space, pick: pick ?? startOf(space) });
   },
   go: (pick) => set({ pick }),
+  follow: (from, space) => set((s) => (s.space?.id === from ? { space } : s)),
   everySpace: () => set({ space: null, pick: { kind: 'terminals' } }),
   close: () => set((s) => (s.computer ? { computer: null, space: null, pick: { kind: 'terminals' } } : s)),
 }));

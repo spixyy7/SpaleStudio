@@ -7,7 +7,7 @@ import { useRemoteStudio, type RemotePick } from '../../stores/remote-studio-sto
 import { useDestinationStore } from '../../stores/destination-store';
 import { useOpenWorkspacesStore } from '../../stores/open-workspaces-store';
 import { useSpaceStageStore } from '../../stores/space-stage-store';
-import { heardSpaces, lookForOtherSpaces, useOtherSpaces } from '../../lib/other-spaces';
+import { heardSpaces, lookForOtherSpaces, movedTo, notStarted, spaceTitle, startsSpacesThere, useOtherSpaces } from '../../lib/other-spaces';
 import { newSpaceOn } from '../../lib/space-on-computer';
 import { reachOf, remoteChatHost } from '../../lib/remote-chat-host';
 import { SpaleChatPanel } from '../panels/SpaleChatPanel';
@@ -17,12 +17,13 @@ import { ComputerMark } from '../layout/SidebarComputers';
 import { RemotePrograms, RemoteScreen } from './RemoteDesk';
 import { RemoteGrid, reason, showScreen, type Call, type ScreenEvent, type ThereSession } from './RemoteTiles';
 import { RemoteSpaceEditor, canEditFully } from './RemoteSpaceEditor';
+import { RemoteSpaceStart } from './RemoteSpaceStart';
 import { SwarmsThere } from './SwarmsThere';
 import './remote-studio.css';
 
 export { useRemoteStudio };
 
-interface SpaceRow { id: string; name: string; sessionIds: string[] }
+interface SpaceRow { id: string; name: string; sessionIds: string[]; setup?: boolean }
 
 /** The page of another computer, over the SpaleSpace that is open here, as Dashboard and Chat are. */
 export const RemoteStudio: React.FC = () => {
@@ -55,6 +56,7 @@ const VIEWS: Array<{ id: string; label: string; icon: React.ReactNode; pick: Rem
 
 const READ_AGAIN_MS = 300;
 const WATCH_RENEW_MS = 20_000;
+const FIRST_TERMINAL_MS = 30_000;
 
 /** The chats of that computer, in SpaleChat itself. It reaches that computer on its own, so it is shown at once. */
 const ChatsThere: React.FC<{ computer: SshComputer; pick: RemotePick }> = ({ computer, pick }) => {
@@ -82,7 +84,7 @@ function linking(): Linked {
 }
 
 const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> = ({ computer, floating }) => {
-  const { space, pick, go, close, everySpace } = useRemoteStudio();
+  const { space, pick, open, go, close, everySpace } = useRemoteStudio();
   const told = useOtherSpaces((s) => s.computers.find((one) => one.id === computer.id));
   const [phase, setPhase] = useState<'connecting' | 'ready' | 'failed'>('connecting');
   const [error, setError] = useState('');
@@ -92,6 +94,7 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
   const [editing, setEditing] = useState(false);
   const [big, setBig] = useState(false);
   const linked = useRef<Linked | null>(null);
+  const lastSpaces = useRef<SpaceRow[] | null>(null);
   linked.current ??= linking();
   const call: Call = useCallback(async (method, params = {}) => {
     if (!window.spalestudio.remoteCall) throw new Error('This build cannot reach another SpaleStudio yet.');
@@ -106,7 +109,7 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
       if (!live || !seen) return;
       const there = seen['sessions.list']?.sessions;
       const open = seen['workspaces.list']?.workspaces;
-      if (Array.isArray(there) && Array.isArray(open)) { setSessions((now) => now ?? there); setSpaces((now) => now ?? open); }
+      if (Array.isArray(there) && Array.isArray(open)) { setSessions((now) => now ?? there); setSpaces((now) => now ?? open); lastSpaces.current ??= open; }
     }).catch(() => undefined);
     return () => { live = false; };
   }, [computer.name]);
@@ -115,6 +118,10 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
     try {
       const [listed, open] = await Promise.all([call('sessions.list') as Promise<{ sessions: ThereSession[] }>, call('workspaces.list') as Promise<{ workspaces: SpaceRow[] }>]);
       setSessions(listed.sessions);
+      const { space: looked, follow } = useRemoteStudio.getState();
+      const moved = looked && movedTo(looked, lastSpaces.current, open.workspaces);
+      lastSpaces.current = open.workspaces;
+      if (moved) follow(looked.id, { ...looked, id: moved.id, name: moved.name, terminals: moved.sessionIds, setup: undefined });
       setSpaces(open.workspaces);
       heardSpaces(computer.id, open.workspaces, listed.sessions);
     } catch (failure) { setError(reason(failure)); }
@@ -176,7 +183,21 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
   const gone = !!space && !!spaces && !here;
   const shown = useMemo(() => (!sessions ? null : !space ? sessions : sessions.filter((one) => (here?.sessionIds ?? space.terminals).includes(one.id))), [sessions, space, here]);
   const focusedId = pick.kind === 'terminals' ? (shown?.find((one) => one.id === pick.id) ?? shown?.[0])?.id ?? null : null;
-  const title = space ? here?.name || space.name : computer.name;
+  const [starting, setStarting] = useState<string | null>(null);
+  useEffect(() => {
+    if (!starting) return undefined;
+    if (shown?.length || starting !== space?.id) { setStarting(null); return undefined; }
+    const timer = setTimeout(() => setStarting(null), FIRST_TERMINAL_MS);
+    return () => clearTimeout(timer);
+  }, [starting, shown?.length, space?.id]);
+  const fresh = !!space && !space.swarm && !gone && !!shown && notStarted(here ?? space, shown.length, told?.version);
+  const title = space ? spaceTitle({ ...space, ...here, name: here?.name || space.name }, shown?.length ?? space.terminals.length, told?.version) : computer.name;
+  const started = useCallback((id: string, name: string) => {
+    setStarting(id);
+    open(computer, { id, name, terminals: [], shells: [], swarm: null });
+    void readTerminals();
+    void lookForOtherSpaces(true);
+  }, [computer, open, readTerminals]);
   const closeTerminal = async (session: ThereSession) => {
     const ask = terminalClosePrompt(session.name, session.state === 'working' ? true : session.state === 'ended' ? false : null);
     if (ask && !(await window.spalestudio.showConfirmDialog(ask.title, ask.body, ask.confirmLabel))) return;
@@ -215,7 +236,7 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
           ))}
         </div>
         <div className="rst-acts">
-          {space && pick.kind === 'terminals' && (
+          {space && pick.kind === 'terminals' && !(fresh && startsSpacesThere(told?.version)) && (
             <button type="button" className="rst-btn" disabled={phase !== 'ready' || !shown || gone} onClick={() => setEditing(true)} title="Name, shells and agents of this SpaleSpace"><SlidersHorizontal size={13} /><span>Edit SpaleSpace</span></button>
           )}
           {!space && pick.kind === 'terminals' && (
@@ -229,6 +250,8 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
       <div className="rst-body">
         {pick.kind === 'terminals' && (
           !shown ? phase !== 'failed' && <div className="rst-wait"><RefreshCw size={16} className="rst-spin" /><span>{phase === 'connecting' ? `Reaching ${computer.name}…` : `Reading the terminals on ${computer.name}…`}</span></div>
+          : shown.length === 0 && space && starting === space.id && !gone ? <div className="rst-wait" role="status"><RefreshCw size={16} className="rst-spin" /><span>{`Starting it on ${computer.name}…`}</span></div>
+          : fresh && space ? <RemoteSpaceStart key={space.id} computer={computer} spaceId={space.id} version={told?.version} ready={phase === 'ready'} call={call} onStarted={started} />
           : shown.length === 0 ? (
             <div className="rst-none">
               <span className="rst-none-mark" aria-hidden="true"><KindMark kind="space" size={22} /></span>

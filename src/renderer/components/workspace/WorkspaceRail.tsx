@@ -14,6 +14,7 @@ import { openSshSession } from '../../lib/ssh-open';
 import { sshLaunchPending } from '../../lib/ssh-launch';
 import { POWERSHELL_BUCKET, isPowerShell, pickPowerShell } from '../../lib/powershell';
 import { detectShellsOnce } from '../../lib/detected-shells';
+import { offerSpaceSetups, type SpaceStart } from '../../lib/space-setups';
 import { PLAIN_BUCKET, bucketOfShell, planSpaceEdit, type LiveShell } from '../../lib/space-edit-plan';
 import { NEW_SPACE_ON_EVENT, computerOfShells, foldersOn, foldersUsedOn, rememberFolderOn, shellsThere } from '../../lib/space-on-computer';
 import { createTerminalSession, createAgentSession, createCommandSession, properName, CliNotFoundError, CliInstallingError } from '../../lib/create-terminal-session';
@@ -389,20 +390,20 @@ export const WorkspaceRail: React.FC = () => {
     return true;
   },[forgetDraft]);
 
-  const openSavedSpace = useCallback(async (workspaceId: string): Promise<void> => {
-    if (running.current || savedOpenRequest.current) return;
+  const openSavedSpace = useCallback(async (workspaceId: string): Promise<boolean> => {
+    if (running.current || savedOpenRequest.current) return false;
     const sourceDraftId = draftIdRef.current;
     const sourceRow = useOpenWorkspacesStore.getState().entries.find(row => row.spaceDraftId === sourceDraftId);
-    if (!sourceDraftId || !sourceRow || useOpenWorkspacesStore.getState().activeKey !== sourceRow.key) return;
+    if (!sourceDraftId || !sourceRow || useOpenWorkspacesStore.getState().activeKey !== sourceRow.key) return false;
     const context = captureWorkspaceProjectContext();
-    if (!context.isCurrent()) return;
+    if (!context.isCurrent()) return false;
     const request = new AbortController();
     savedOpenRequest.current = request;
     savedOpenDraftId.current = sourceDraftId;
     parkWizard();
     const name = useEnhancedWorkspaceStore.getState().workspaceList.find(row => row.id === workspaceId)?.name || 'SpaleSpace';
     const opening = useOpenWorkspacesStore.getState().beginSavedSpaceOpen(sourceDraftId, workspaceId, name);
-    if (!opening) { savedOpenRequest.current = null; savedOpenDraftId.current = null; return; }
+    if (!opening) { savedOpenRequest.current = null; savedOpenDraftId.current = null; return false; }
     useDestinationStore.getState().close();
     const loadingToken = useSpaceLaunchStore.getState().launch?.workspaceId === workspaceId ? undefined : beginSpaceLaunch({
       workspaceId, ownerRowKey: opening.rowKey, projectId: catalogProject.current, name, rows: [],
@@ -427,11 +428,12 @@ export const WorkspaceRail: React.FC = () => {
     let settled = false;
     try {
       const opened = await useEnhancedWorkspaceStore.getState().openWorkspace(workspaceId);
-      if (!current()) return;
+      if (!current()) return false;
       const owned = useOpenWorkspacesStore.getState().finishSavedSpaceOpen(opening, opened);
       settled = true;
-      if (!opened) { showFailure(); return; }
+      if (!opened) { showFailure(); return false; }
       if (owned && opening.cold) forgetDraft(sourceDraftId);
+      return true;
     } catch {
       if (current()) { useOpenWorkspacesStore.getState().finishSavedSpaceOpen(opening, false); settled = true; showFailure(); }
     } finally {
@@ -441,7 +443,33 @@ export const WorkspaceRail: React.FC = () => {
       if (savedOpenRequest.current === request) savedOpenRequest.current = null;
       if (savedOpenDraftId.current === sourceDraftId) savedOpenDraftId.current = null;
     }
+    return false;
   }, [parkWizard, bringWizardForward, forgetDraft]);
+
+  const [asked, setAsked] = useState<{ settle: (why: string | null) => void } | null>(null);
+  useEffect(() => {
+    const own = (draftId: string): SpaceSetupDraft => {
+      const record = catalog.current.drafts.find((draft) => draft.id === draftId);
+      if (!record) throw new Error('That SpaleSpace is not being set up here any more.');
+      if (record.value.computer) throw new Error('That SpaleSpace is being made for another computer. Finish it there.');
+      if (savedOpenRequest.current || !resumeDraft(draftId)) throw new Error('Another SpaleSpace is starting there. Try again in a moment.');
+      return record;
+    };
+    return offerSpaceSetups({
+      start: ({ draftId, name, folder, layout, allocation, commands, permission }: SpaceStart) => new Promise<void>((resolve, reject) => {
+        const record = own(draftId);
+        record.value = { ...record.value, step: 'agents', withStart: false, isSwarm: false, swarmGoal: '', pairShape: null, name, folder, layout, allocation,
+          customCommands: commands.length ? commands : FRESH_CUSTOM(), agentView: 'terminal', skipPermissions: permission === 'skip', approval: permission === 'skip' ? 'ask' : permission };
+        hydrateDraft(record);
+        publishCatalog();
+        setAsked({ settle: (why) => { if (why) reject(new Error(why)); else resolve(); } });
+      }),
+      openSaved: async (draftId, savedId) => {
+        own(draftId);
+        if (!await openSavedSpace(savedId)) throw new Error('That SpaleSpace could not be opened there.');
+      },
+    });
+  }, [resumeDraft, hydrateDraft, publishCatalog, openSavedSpace]);
 
   useEffect(() => {
     const cancel=(event:Event)=>{
@@ -774,25 +802,33 @@ export const WorkspaceRail: React.FC = () => {
     setWizardOpen(false);
   };
 
-  const runLaunch = async (withAgents: boolean): Promise<void> => {
-    if (running.current) return;
+  const runLaunch = async (withAgents: boolean): Promise<string | null> => {
+    if (running.current) return 'Another SpaleSpace is starting there. Try again in a moment.';
     const duplicate = mode === 'create' ? entityNameError('space', spaceNameScope(useEnhancedWorkspaceStore.getState().workspaceList, spaceProjectId()), name) : null;
-    if (duplicate) { setLaunchError(duplicate); return; }
+    if (duplicate) { setLaunchError(duplicate); return duplicate; }
     running.current = true;
     setLaunchError(null);
     setLaunchProgress(mode === 'create' ? 'Preparing workspace…' : 'Applying changes…');
     try {
       await (mode === 'create' ? launchNew(withAgents) : applyEdit());
+      return null;
     } catch (err) {
       const message = failureMessage(err);
       console.error('[workspace] launch failed', err);
       setLaunchError(message);
       useToastStore.getState().addToast('error', message);
+      return message;
     } finally {
       running.current = false;
       setLaunchProgress(null);
     }
   };
+
+  useEffect(() => {
+    if (!asked) return;
+    setAsked(null);
+    void runLaunch(true).then(asked.settle);
+  }, [asked]);
 
   if (!wizardOpen) return null;
 

@@ -183,9 +183,10 @@ const DebriefCard: React.FC<{ swarm: SwarmRecord; completedAt: number; onViewTer
 export interface SwarmViewProps {
   swarm: SwarmRecord;
   isActive: boolean;
+  elsewhere?: boolean;
 }
 
-export const SwarmView: React.FC<SwarmViewProps> = ({ swarm, isActive }) => {
+export const SwarmView: React.FC<SwarmViewProps> = ({ swarm, isActive, elsewhere = false }) => {
   const ownerWindow = useOwnerWindow();
   useSwarmStyles();
   const ws = swarm.workspaceId;
@@ -702,7 +703,8 @@ export const SwarmView: React.FC<SwarmViewProps> = ({ swarm, isActive }) => {
   useEffect(() => {
     if (isActive && !historyPending) { openedHistories.add(historyOpeningKey); setHistoryDismissed(true); }
   }, [historyOpeningKey, isActive, historyPending]);
-  const showHistoryLoading = isActive && !historyDismissed && !openedHistories.has(historyOpeningKey) && historyPending;
+  const runsElsewhere = elsewhere && swarm.agents.some(agent => !!agent.sessionId);
+  const showHistoryLoading = isActive && !runsElsewhere && !historyDismissed && !openedHistories.has(historyOpeningKey) && historyPending;
   sheetUp.current = showHistoryLoading;
   const behindCover: object = showHistoryLoading || help ? { inert: '', 'aria-hidden': true } : {};
 

@@ -24,6 +24,9 @@ import { detectShellsOnce } from './detected-shells';
 import { activityTextForDisplay } from './swarm/activity-text';
 import { startAgentTile, typeAtAgent } from './agent-tile';
 import { permissionFields, spacePermissionFor, spacePermissionLaunch, type SpacePermission } from './agent-launch-options';
+import { absoluteFolder, reals } from './remote-files';
+import { askedCommands, askedShells, spaceSetups, type SpaceStart } from './space-setups';
+import { useProjectStore } from '../stores/project-store';
 import { lastInformativeLine } from '../components/dashboard/dashboard-model';
 import type { HistoryMessage } from '../components/terminal/tile-chat-items';
 import { supportsNativeHistoryVerification } from './native-history-capabilities';
@@ -62,6 +65,7 @@ const FIRST_PROMPT_WAIT_MS = 1_500;
 const TRANSCRIPT_READ_ROUNDS = 10;
 const PANEL_GRACE_MS = 2_500;
 const CREATE_WAIT_MS = 8_000;
+const SPACE_START_WAIT_MS = 40_000;
 const HEADLESS_COLS = 120;
 const HEADLESS_ROWS = 40;
 const SCREEN_SETTLE_MS = 400;
@@ -601,6 +605,32 @@ function watchSessions(conn: number, push: Push): void {
   void tick(push);
 }
 
+const SAVED_SPACES_MOST = 100;
+function setupNamed(value: unknown) {
+  const row = useOpenWorkspacesStore.getState().entries.find((entry) => entry.key === str(value, 200).trim());
+  if (!row) throw new Error('That SpaleSpace is not open here any more.');
+  if (!row.spaceDraftId) throw new Error('That SpaleSpace is already started.');
+  return { row, draftId: row.spaceDraftId };
+}
+
+async function folderHere(value: string): Promise<string> {
+  const folder = absoluteFolder(value);
+  const [place] = await reals([folder]);
+  if (!place?.exists) throw new Error('That folder is not on this computer.');
+  if (!place.directory) throw new Error('That is a file, not a folder.');
+  return folder;
+}
+
+async function begun(rowKey: string, work: Promise<void>): Promise<void> {
+  let stop = () => {};
+  const started = new Promise<void>((resolve) => {
+    const look = () => { if (!useOpenWorkspacesStore.getState().entries.some((entry) => entry.key === rowKey && entry.spaceDraftId)) resolve(); };
+    stop = useOpenWorkspacesStore.subscribe(look);
+  });
+  work.catch(() => undefined);
+  try { await Promise.race([work, started, sleep(SPACE_START_WAIT_MS)]); } finally { stop(); }
+}
+
 export function remoteSessionMethods(helpers: { push: Push; requireFolder: (path: string) => Promise<string>; features: () => string[] }): Record<string, Method> {
   return {
     'app.info': async () => {
@@ -641,6 +671,41 @@ export function remoteSessionMethods(helpers: { push: Push; requireFolder: (path
       if (!(await ensureWorkspace(row.workspaceId))) throw new Error('That workspace could not be brought to the screen.');
       useOpenWorkspacesStore.getState().activate(row.key);
       return { ok: true };
+    },
+
+    'workspaces.saved': async () => {
+      const spaces = useEnhancedWorkspaceStore.getState();
+      await spaces.loadWorkspaceList();
+      const projectId = useProjectStore.getState().currentProject?.metadata.id ?? null;
+      const shells = new Map((await window.spalestudio.workspacePresets?.(projectId).catch(() => []) ?? []).map((one) => [one.id, one.terminals]));
+      const open = new Set(useOpenWorkspacesStore.getState().entries.flatMap((entry) => (entry.workspaceId && !entry.spaceDraftId ? [entry.workspaceId] : [])));
+      return {
+        saved: [...useEnhancedWorkspaceStore.getState().workspaceList].sort((a, b) => (b.lastOpened ?? '').localeCompare(a.lastOpened ?? '')).slice(0, SAVED_SPACES_MOST)
+          .map(({ id, name, lastOpened, pinned, projectName }) => ({ id, name, lastOpened, pinned: !!pinned, projectName: projectName ?? null, terminals: shells.get(id) ?? null, open: open.has(id) })),
+      };
+    },
+
+    'workspaces.start': async (p) => {
+      const { row, draftId } = setupNamed(p.workspaceId);
+      const commands = askedCommands(p.commands);
+      const shells = askedShells(p.count, p.allocation, commands);
+      const permission = (str(p.permission, 10).trim() || 'ask') as SpaceStart['permission'];
+      if (!PERMISSIONS.includes(permission)) throw new Error(`permission is one of: ${PERMISSIONS.join(', ')}.`);
+      const wanted = str(p.cwd, 1000).trim();
+      const folder = wanted ? await folderHere(wanted) : '';
+      await begun(row.key, spaceSetups().start({ draftId, name: str(p.name, 60).trim(), folder, ...shells, commands, permission }));
+      return { ok: true };
+    },
+
+    'workspaces.openSaved': async (p) => {
+      const { row, draftId } = setupNamed(p.workspaceId);
+      const savedId = str(p.savedId, 200).trim();
+      await useEnhancedWorkspaceStore.getState().loadWorkspaceList();
+      if (!useEnhancedWorkspaceStore.getState().workspaceList.some((one) => one.id === savedId)) throw new Error('That SpaleSpace is not saved here any more.');
+      const opening = spaceSetups().openSaved(draftId, savedId);
+      opening.catch(() => undefined);
+      await Promise.race([opening, sleep(SPACE_START_WAIT_MS)]);
+      return { ok: true, workspaceId: useOpenWorkspacesStore.getState().entries.find((entry) => entry.workspaceId === savedId)?.key ?? row.key };
     },
 
     'sessions.list': async () => {

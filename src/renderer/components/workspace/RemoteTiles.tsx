@@ -9,6 +9,7 @@ import { OpenMark, openMarkKind } from '../layout/open-marks';
 import { PTY_HOST } from '../../lib/pty-host';
 import { holdUnmeasuredScroll } from '../../lib/terminal-io';
 import { attachTerminalWebgl, type TerminalWebgl } from '../../lib/terminal-webgl';
+import './remote-studio.css';
 
 export type Call = (method: string, params?: Record<string, unknown>) => Promise<any>;
 export const reason = (failure: unknown) => String((failure as Error)?.message ?? failure).replace(/^Error:\s*/, '');
@@ -33,13 +34,20 @@ export const showScreen = (computer: string, event: ScreenEvent): void => { scre
 const FAST_SCREENS = 8;
 /** Below this nobody can read it: the tile scrolls sideways instead. */
 const SMALLEST_LETTERS = 7;
+const LARGEST_LETTERS = 2;
+const SCROLLBAR_PX = 15;
+const ASK_SIZE_MS = 250;
+const SIZE_ANSWER_MS = 1_500;
 
 export const LiveTerminal: React.FC<{
-  computer: string; sessionId: string; cliId: string | null; call: Call; focused: boolean; fast: boolean; onError: (text: string) => void; onLive: (live: boolean) => void;
+  computer: string; sessionId: string; cliId: string | null; call: Call; focused: boolean; fast: boolean; seen?: boolean; onError: (text: string) => void; onLive: (live: boolean) => void;
   onTerm?: (term: Terminal) => () => void; onInput?: (data: string, term: Terminal) => boolean; saved?: () => Promise<{ screen: string; cols?: number; rows?: number }>;
 }> = ({
-  computer, sessionId, cliId, call, focused, fast, onError, onLive, onTerm, onInput, saved,
+  computer, sessionId, cliId, call, focused, fast, seen = true, onError, onLive, onTerm, onInput, saved,
 }) => {
+  const seenNow = useRef(seen);
+  seenNow.current = seen;
+  const measure = useRef<() => void>(() => undefined);
   const ports = useRef({ onTerm, onInput, saved });
   ports.current = { onTerm, onInput, saved };
   const box = useRef<HTMLDivElement>(null);
@@ -78,18 +86,51 @@ export const LiveTerminal: React.FC<{
       ...[4, 10, 11, 12, 104].map((code) => term.parser.registerOscHandler(code, (data) => data.includes('?'))),
     ];
 
-    // It has the size it has there; here only its letters get smaller, until all of it fits in the tile.
+    let gone = false;
+    let cell: { width: number; height: number } | null = null;
+    let wanted: { cols: number; rows: number } | null = null;
+    let asked = '';
+    let keepsItsSize = false;
+    let askTimer: ReturnType<typeof setTimeout> | undefined;
+    let answerTimer: ReturnType<typeof setTimeout> | undefined;
+    const size = (): { cols: number; rows: number } | null => wanted;
+    const asWanted = () => term.cols === size()?.cols && term.rows === size()?.rows;
+    const watchIt = () => call('terminal.watch', { sessionId, ...(asked ? size() : {}) });
+    const named = () => { const now = size(); return now ? `${now.cols}x${now.rows}` : ''; };
+    const measureTile = () => {
+      if (!cell || !seenNow.current || !el.offsetWidth || !el.offsetHeight) return;
+      const cols = Math.floor((el.offsetWidth - SCROLLBAR_PX) / cell.width);
+      const rows = Math.floor(el.offsetHeight / cell.height);
+      if (cols >= 20 && rows >= 5) wanted = { cols: Math.min(400, cols), rows: Math.min(200, rows) };
+    };
+    const awaitSize = () => {
+      clearTimeout(answerTimer);
+      answerTimer = setTimeout(() => { keepsItsSize = !asWanted(); fit(); }, SIZE_ANSWER_MS);
+    };
+    const askSize = () => {
+      if (ports.current.saved) return;
+      measureTile();
+      if (!named() || named() === asked) return;
+      clearTimeout(askTimer);
+      askTimer = setTimeout(() => { if (gone || named() === asked) return; asked = named(); void watchIt().catch(() => undefined); awaitSize(); }, ASK_SIZE_MS);
+    };
     const fit = () => {
       const screen = el.querySelector<HTMLElement>('.xterm-screen');
-      if (!screen || !screen.offsetWidth || !screen.offsetHeight) return;
+      if (gone || !screen || !screen.offsetWidth || !screen.offsetHeight) return;
       const now = term.options.fontSize ?? base;
-      const ratio = Math.min((el.clientWidth - 4) / screen.offsetWidth, (el.clientHeight - 4) / screen.offsetHeight);
-      const next = Math.max(SMALLEST_LETTERS, Math.min(base, Math.floor(now * ratio * 4) / 4));
+      if (now === base) cell = { width: screen.offsetWidth / term.cols, height: screen.offsetHeight / term.rows };
+      askSize();
+      if (!el.offsetWidth || !el.offsetHeight) return;
+      const ratio = Math.min((el.offsetWidth - 4) / screen.offsetWidth, (el.offsetHeight - 4) / screen.offsetHeight);
+      const largest = keepsItsSize && !asWanted() ? base * LARGEST_LETTERS : base;
+      const next = asWanted() && `${term.cols}x${term.rows}` === asked ? base : Math.max(SMALLEST_LETTERS, Math.min(largest, Math.floor(now * ratio * 4) / 4));
       if (Math.abs(next - now) >= 0.25) term.options.fontSize = next;
     };
+    measure.current = () => { requestAnimationFrame(fit); };
     const resize = (cols?: number, rows?: number) => {
       if (!cols || !rows || (cols === term.cols && rows === term.rows)) return;
       term.resize(cols, rows);
+      if (asked) awaitSize();
       requestAnimationFrame(fit);
     };
     const observer = new ResizeObserver(() => requestAnimationFrame(fit));
@@ -129,17 +170,23 @@ export const LiveTerminal: React.FC<{
     };
     const input = [term.onData(type), term.onBinary(type)];
 
-    let gone = false;
     let renew: ReturnType<typeof setInterval> | undefined;
     if (ports.current.saved) {
       void ports.current.saved().then((kept) => { if (!gone) show({ kind: 'terminal', sessionId, ...kept }); }, (failure) => { if (!gone) onError(reason(failure)); });
     } else {
-      void call('terminal.watch', { sessionId }).catch((failure) => onError(reason(failure)));
-      renew = setInterval(() => { void call('terminal.watch', { sessionId }).catch(() => undefined); }, 20_000);
+      const first = el.querySelector<HTMLElement>('.xterm-screen');
+      if (first?.offsetWidth && first.offsetHeight) cell = { width: first.offsetWidth / term.cols, height: first.offsetHeight / term.rows };
+      measureTile();
+      asked = named();
+      if (asked) awaitSize();
+      void watchIt().catch((failure) => onError(reason(failure)));
+      renew = setInterval(() => { void watchIt().catch(() => undefined); }, 20_000);
     }
     return () => {
       gone = true;
       clearInterval(renew);
+      clearTimeout(askTimer);
+      clearTimeout(answerTimer);
       if (renew) void call('terminal.unwatch', { sessionId }).catch(() => undefined);
       if (screenListeners.get(key) === show) screenListeners.delete(key);
       releaseTerm?.();
@@ -153,6 +200,7 @@ export const LiveTerminal: React.FC<{
     };
   }, [computer, sessionId, call]);
 
+  useEffect(() => { if (seen) measure.current(); }, [seen]);
   useEffect(() => { if (focused) termRef.current?.focus(); }, [focused]);
   useEffect(() => { if (termRef.current) termRef.current.options.theme = presentation.palette; }, [presentation.palette]);
 

@@ -1061,6 +1061,10 @@ button.ssc-task:hover, button.ssc-task:focus-visible { text-decoration-color: cu
 .ssp-card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 11px; min-height: 172px; padding: 15px 16px 14px; border-radius: var(--radius-lg, 12px); border: 1px solid var(--border-primary); background: var(--bg-secondary); font: inherit; color: inherit; text-align: left; cursor: pointer; transition: border-color var(--dur-normal) var(--ease-out), background-color var(--dur-normal) var(--ease-out); }
 button.ssp-card:hover { border-color: var(--border-strong); background: var(--bg-hover); }
 button.ssp-card:focus-visible { outline: 2px solid rgba(var(--accent-rgb), 0.7); outline-offset: 2px; }
+button.ssp-card:disabled { opacity: 0.55; cursor: default; }
+button.ssp-card:disabled:hover { border-color: var(--border-secondary); background: var(--bg-secondary); }
+.ssw-hero p.ssp-there { color: var(--text-tertiary); }
+.ssw-hero p.ssp-there.is-bad { color: var(--danger); }
 .ssp-card.is-quiet { cursor: default; background: transparent; border-style: dashed; }
 
 .ssp-card-edge { position: absolute; inset: 0 0 auto; height: 1.5px; border-radius: 0; pointer-events: none; background: hsl(var(--card-hue), var(--card-edge-sat), var(--card-edge-lit)); background-size: 138% 100%; background-position: 0 0; background-repeat: no-repeat; opacity: var(--card-edge-idle); transition: opacity var(--dur-normal) var(--ease-out), background-position var(--dur-slow) var(--ease-out); }

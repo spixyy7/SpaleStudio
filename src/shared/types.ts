@@ -173,7 +173,7 @@ export interface SshKeyMade {
 /** A terminal of a SpaleSpace on another computer: the agent in it, when there is one, and what it is doing. */
 export interface OtherShell { id: string; name: string; cli: string | null; state: string | null }
 /** A SpaleSpace open on another computer of this person; `terminals` are the ids of its terminals there, `shells` what is known of each. */
-export interface OtherSpace { id: string; name: string; terminals: string[]; shells?: OtherShell[]; /** The Swarm it is, when it is one. */ swarm?: string | null }
+export interface OtherSpace { id: string; name: string; terminals: string[]; shells?: OtherShell[]; /** The Swarm it is, when it is one. */ swarm?: string | null; setup?: boolean }
 /** A chat on another computer of this person. */
 export interface OtherChat { id: string; title: string; provider: string | null; status: string | null; updatedAt: number | null }
 /**

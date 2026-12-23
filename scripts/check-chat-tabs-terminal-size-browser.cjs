@@ -41,7 +41,8 @@ const known={onTerminalData:cb=>{f.data.add(cb);return()=>f.data.delete(cb);},
  terminalList:async()=>[],terminalArchiveStatus:async()=>({error:null}),agentBusList:async()=>[],saveSettings:async value=>value};
 window.spalestudio=new Proxy({},{get(_,key){if(typeof key!=='string'||key==='then'||key==='toJSON')return undefined;if(known[key])return known[key];return()=>key.startsWith('on')?()=>{}:Promise.resolve(null);}});
 const {useTerminalStore,terminalInstances}=await import('/stores/terminal-store.ts');f.store=useTerminalStore;
-f.lib=await import('/lib/chat-deck.ts');
+f.lib=await import('/lib/chat-deck.ts');f.lent=await import('/lib/lent-size.ts');
+f.drawn=id=>{const host=panels(id)[0].querySelector('.terminal-xterm-host'),screen=host.querySelector('.xterm-screen'),h=host.getBoundingClientRect(),s=screen.getBoundingClientRect();return{inside:s.right<=h.right+1&&s.bottom<=h.bottom+1,scaled:host.querySelector('.xterm').dataset.lent==='true'};};
 const {useDockStore}=await import('/stores/dock-store.ts');
 f.space=await import('/stores/space-launch-store.ts');
 const sync=new Function('sessions','activeId','detachedPanels','prevSessionIdsRef','useDockStore','syncChatDeckBlock','useSpaceLaunchStore','withWaitingTiles','waitingTileTakenBy','return '+${JSON.stringify(effectCode)});
@@ -151,6 +152,26 @@ async function main() {
   await settle(false, 'the agents back in the grid once more');
   await check('back in the grid the terminal that was fitted to the tabs is given the size of its tile again, and the others none',
     '(()=>{const f=__fixture;const r=["a","b","c","d"].map(id=>[id,f.tile[id],f.screen(id),f.given(id,f.at).at(-1)??f.tile[id]]);return r.every(x=>x[2]===x[1]&&x[3]===x[1])||r})()');
+
+  await client.evaluate('__fixture.at=__fixture.mark(),__fixture.lent.lendSize("s","7:s",{cols:150,rows:60}),true');
+  await until('__fixture.screen("s")==="150x60"', 'the shell lent to another computer');
+  await delay(700);
+  await check('a terminal watched from another computer takes the size of the tile there, and its process is given that size once',
+    '(()=>{const f=__fixture;return f.given("s",f.at).join()==="150x60"&&f.screen("s")==="150x60"||[f.screen("s"),f.given("s",f.at)]})()');
+  await check('while it is lent, all of it is still seen in its tile here', '(()=>{const d=__fixture.drawn("s");return (d.inside&&d.scaled)||d})()');
+  await check('the other terminals keep their size', '(()=>{const f=__fixture;const r=["a","b","c","d"].map(id=>[id,f.tile[id],f.screen(id),f.given(id,f.at).join()]);return r.every(x=>x[2]===x[1]&&(x[3]===""||x[3]===x[1]))||r})()');
+  const box = await client.evaluate('(()=>{const b=document.querySelector(".terminal-panel[data-session-id=s] .terminal-xterm-host").getBoundingClientRect();return{x:b.x+b.width/2,y:b.y+b.height/2}})()');
+  for (const type of ['mousePressed', 'mouseReleased']) await client.call('Input.dispatchMouseEvent', { type, ...box, button: 'left', clickCount: 1 });
+  await until('__fixture.screen("s")===__fixture.tile.s', 'the shell taken back');
+  await delay(500);
+  await check('clicked here, it is given back the size of its own tile, drawn as before',
+    '(()=>{const f=__fixture;const d=f.drawn("s");return (f.screen("s")===f.tile.s&&f.given("s",f.at).at(-1)===f.tile.s&&d.inside&&!d.scaled&&!f.lent.lentSize("s"))||[f.screen("s"),f.given("s",f.at),d]})()');
+  await client.evaluate('__fixture.lent.lendSize("s","7:s",{cols:40,rows:12}),true');
+  await until('__fixture.screen("s")==="40x12"', 'the shell lent again');
+  await client.evaluate('__fixture.lent.takeSizeBack("s","8:s"),true');
+  await check('only the computer it is lent to gives it back', '__fixture.screen("s")==="40x12"||__fixture.screen("s")');
+  await client.evaluate('__fixture.lent.takeSizeBack("s","7:s"),true');
+  await until('__fixture.screen("s")===__fixture.tile.s', 'the shell given back');
 
   assert.deepEqual(results.errors, [], 'page errors');
   console.log(JSON.stringify({ pass: true, checks: results.checks.length }));

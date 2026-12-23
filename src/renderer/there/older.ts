@@ -3,8 +3,7 @@ import { olderRecord, type OlderSwarm } from '../lib/remote-swarm-model';
 import type { SwarmRecord } from '../lib/swarm/types';
 import { ask } from './link';
 import { showSessions, showSwarms } from './live';
-
-interface OlderSession { id: string; name: string; cliId: string | null; state: string | null; cwd: string | null; workspaceId: string | null }
+import { followTalk, showAsked, type OlderSession } from './older-talk';
 
 let opened: string | null = null;
 let reading: Promise<void> | null = null;
@@ -26,7 +25,10 @@ async function read(): Promise<void> {
     const record = olderRecord(swarm);
     record.agents = record.agents.map((agent) => (agent.sessionId ? { ...agent, archiveId: agent.sessionId, historyKey: undefined } : agent));
     rows[opened] = record;
-    showSessions(record.agents.flatMap((agent) => { const session = agent.sessionId ? known.get(agent.sessionId) : undefined; return session ? [sessionOf(session, record.workspaceId, agent.agentType)] : []; }));
+    const own = record.agents.flatMap((agent) => { const session = agent.sessionId ? known.get(agent.sessionId) : undefined; return session ? [{ session, cli: agent.agentType }] : []; });
+    showSessions(own.map(({ session, cli }) => sessionOf(session, record.workspaceId, cli)));
+    for (const { session, cli } of own) followTalk(session, session.id, session.cliId ?? cli);
+    showAsked(own.map(({ session }) => session));
   }
   showSwarms(rows);
 }

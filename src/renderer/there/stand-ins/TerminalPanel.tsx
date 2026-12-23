@@ -206,7 +206,7 @@ export const TerminalPanel: React.FC<Props> = ({ session, visible: panelVisible 
       }}>
         {searching && <TerminalSearchBar inputRef={searchInput} addon={search} query={query} onQuery={setQuery} found={found} onFound={setFound} results={results} onClose={closeSearch} />}
         <div className={`terminal-xterm-host${chat ? ' terminal-xterm-host--parked' : ''}`} aria-hidden={chat || undefined} {...(chat ? { inert: '' } as object : {})}>
-          <LiveTerminal key={`${session.id}:${link}`} computer={host.name} sessionId={session.id} cliId={live.cliId ?? null} call={ask} focused={false} fast={panelVisible}
+          <LiveTerminal key={`${session.id}:${link}`} computer={host.name} sessionId={session.id} cliId={live.cliId ?? null} call={ask} focused={false} fast={panelVisible} seen={panelVisible && !chat}
             onError={onError} onLive={onLive} onTerm={onTerm} onInput={onInput} saved={saved ? savedOf(saved) : undefined} />
         </div>
         {chatMounted && <div className={`terminal-gui-layer${leaving ? ' is-leaving' : ''}`} hidden={!chatShown}>

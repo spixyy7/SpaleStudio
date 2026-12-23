@@ -31,11 +31,28 @@ let ahead = Infinity;
 let telling = false;
 const follows = new Map<string, number>();
 const views = new Map<string, SwarmRecord['agentView']>();
+const viewsThere = new Map<string, SwarmRecord['agentView']>();
+const chatsThere = new Map<string, boolean>();
 
 const withView = (record: SwarmRecord): SwarmRecord => {
   const view = views.has(record.workspaceId) ? views.get(record.workspaceId) : record.agentView;
   return view === record.agentView ? record : { ...record, agentView: view };
 };
+
+export function noteView(id: string, view: SwarmRecord['agentView']): void {
+  if (viewsThere.has(id) && viewsThere.get(id) !== view) views.delete(id);
+  viewsThere.set(id, view);
+}
+
+export function asThere(id: string): void {
+  if (useThere.getState().older) return;
+  views.delete(id);
+  const swarm = useSwarmStore.getState().swarms[id];
+  if (swarm && swarm.agentView !== viewsThere.get(id)) showSwarms({ ...useSwarmStore.getState().swarms, [id]: { ...swarm, agentView: viewsThere.get(id) } });
+  useTerminalStore.setState((state) => ({
+    sessions: state.sessions.map((session) => (session.workspaceId === id && !!session.guiMode !== !!chatsThere.get(session.id) ? { ...session, guiMode: chatsThere.get(session.id) } : session)),
+  }));
+}
 
 export function showSwarms(swarms: Record<string, SwarmRecord>, ready = true): void {
   useSwarmStore.setState((state) => ({
@@ -46,7 +63,11 @@ export function showSwarms(swarms: Record<string, SwarmRecord>, ready = true): v
 
 export function showSessions(sessions: TerminalSession[]): void {
   useTerminalStore.setState((state) => ({
-    sessions: sessions.map((session) => ({ ...session, guiMode: state.sessions.find((one) => one.id === session.id)?.guiMode ?? session.guiMode })),
+    sessions: sessions.map((session) => {
+      const kept = chatsThere.get(session.id) === !!session.guiMode ? state.sessions.find((one) => one.id === session.id) : undefined;
+      chatsThere.set(session.id, !!session.guiMode);
+      return kept ? { ...session, guiMode: kept.guiMode } : session;
+    }),
   }));
 }
 
@@ -97,6 +118,7 @@ function take(live: SwarmLive): void {
       const record = applySwarm(next[change.id], change);
       if (!record) { void watch(true).catch(() => undefined); return; }
       next[change.id] = record;
+      if (change.whole || (change.set && 'agentView' in change.set) || change.unset?.includes('agentView')) noteView(change.id, record.agentView);
     }
     for (const id of live.gone ?? []) delete next[id];
     if (live.runtime) {

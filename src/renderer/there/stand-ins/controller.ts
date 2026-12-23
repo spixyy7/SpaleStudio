@@ -5,6 +5,7 @@ import { useSwarmStore } from '../../stores/swarm-store';
 import { filesToSend, forgetFiles } from '../bridge';
 import { ask, doThere, host, older, said } from '../link';
 import { readOlder } from '../older';
+import { answerAsked } from '../older-talk';
 import { showCreated, start, useThere } from '../live';
 
 export type { StopOptions } from '../../lib/swarm/controller';
@@ -20,6 +21,7 @@ const OLDER_OPS: Partial<Record<SwarmOp, (...args: any[]) => Promise<unknown>>> 
   launchAgents: (id: string) => ask('swarm.resume', { id }),
   reengage: (id: string) => ask('swarm.resume', { id }),
   stopAll: (id: string) => ask('swarm.stop', { id }),
+  answerPrompt: answerAsked,
   sendOperatorMessage: async (id: string, target: string, text: string) => {
     const wanted = target === '@all' ? 'all' : target;
     await ask('swarm.send', { id, target: wanted, text });

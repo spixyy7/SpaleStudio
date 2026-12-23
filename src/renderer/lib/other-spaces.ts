@@ -7,6 +7,7 @@ import { useSettingsStore } from '../stores/settings-store';
 import { saveSshComputer, sshComputer } from '../stores/ssh-computers-store';
 import { useRemoteStudio, type RemotePick } from '../stores/remote-studio-store';
 import { useToastStore } from '../stores/toast-store';
+import { tr } from './i18n-runtime';
 
 // The SpaleSpaces open on the person's other computers, as the sidebar shows them beside the ones here. The native
 // side asks the saved computers over ssh (`src-tauri/src/other_spaces.rs`); this only keeps what they said.
@@ -72,13 +73,13 @@ export function heardChats(computerId: string, chats: ReadonlyArray<{ id: string
 }
 
 /** The same of the SpaleSpaces there and the terminals in them. */
-export function heardSpaces(computerId: string, spaces: ReadonlyArray<{ id: string; name: string; sessionIds?: string[] }>,
+export function heardSpaces(computerId: string, spaces: ReadonlyArray<{ id: string; name: string; sessionIds?: string[]; setup?: boolean }>,
   sessions: ReadonlyArray<{ id: string; name: string; cliId?: string | null; state?: string | null; swarm?: { id: string } | null }>): void {
   const known = new Map(sessions.map((one) => [one.id, one]));
-  heard(computerId, 'spaces', spaces.slice(0, 40).map(({ id, name, sessionIds = [] }) => {
+  heard(computerId, 'spaces', spaces.slice(0, 40).map(({ id, name, sessionIds = [], setup }) => {
     const inside = sessionIds.flatMap((one) => known.get(one) ?? []);
     return { id, name: name || 'SpaleSpace', terminals: sessionIds, swarm: inside.find((one) => one.swarm)?.swarm?.id ?? null,
-      shells: inside.map((one) => ({ id: one.id, name: one.name, cli: one.cliId ?? null, state: one.state ?? null })) };
+      shells: inside.map((one) => ({ id: one.id, name: one.name, cli: one.cliId ?? null, state: one.state ?? null })), ...(setup ? { setup } : {}) };
   }));
 }
 
@@ -88,6 +89,28 @@ function heard<K extends 'chats' | 'spaces'>(computerId: string, what: K, rows: 
     if (at < 0 || s.computers[at].state !== 'on' || JSON.stringify(s.computers[at][what]) === JSON.stringify(rows)) return s;
     return { computers: s.computers.map((one, index) => (index === at ? { ...one, [what]: rows } : one)) };
   });
+}
+
+const UNNAMED = 'SpaleSpace';
+export function versionFrom(version: string | undefined, major: number, minor: number, patch: number): boolean {
+  const [a = 0, b = 0, c = 0] = (version ?? '').split('.').map((part) => parseInt(part, 10) || 0);
+  return a !== major ? a > major : b !== minor ? b > minor : c >= patch;
+}
+export const startsSpacesThere = (version: string | undefined): boolean => versionFrom(version, 1, 8, 107);
+export const notStarted = (space: { name: string; setup?: boolean }, terminals: number, version: string | undefined): boolean =>
+  terminals === 0 && (space.setup === true || (!startsSpacesThere(version) && space.name === UNNAMED));
+export const spaceTitle = (space: { name: string; setup?: boolean }, terminals: number, version: string | undefined): string =>
+  (notStarted(space, terminals, version) && space.name === UNNAMED ? tr('New SpaleSpace') : space.name);
+
+interface ListedSpace { id: string; name: string; sessionIds: string[] }
+export function movedTo(space: { id: string; terminals: readonly string[] }, before: readonly ListedSpace[] | null, now: readonly ListedSpace[]): ListedSpace | undefined {
+  if (now.some((one) => one.id === space.id)) return undefined;
+  const was = before?.find((one) => one.id === space.id);
+  const inside = was?.sessionIds.length ? was.sessionIds : space.terminals;
+  if (inside.length) return now.find((one) => one.sessionIds.some((id) => inside.includes(id)));
+  if (!was) return undefined;
+  const begun = now.filter((one) => one.sessionIds.length && !before?.some((had) => had.id === one.id));
+  return begun.length === 1 ? begun[0] : undefined;
 }
 
 /** A chat of that computer that was just deleted from here. */

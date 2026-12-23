@@ -10,7 +10,7 @@ import { plainCommand } from '../chat/tool-runs';
  * the CLI wrote the row (milliseconds since 1970), when its record says.
  */
 export type HistoryMessage = { id: string; role: 'user' | 'assistant' | 'tool' | 'system'; text: string; callId?: string; failed?: boolean; model?: string; effort?: string;
-  set?: { model?: string; effort?: string; saved?: boolean }; time?: number; started?: boolean };
+  set?: { model?: string; effort?: string; saved?: boolean }; time?: number; started?: boolean; row?: ChatItem };
 
 const INJECTED = new Set([
   'environment_context', 'user_instructions', 'INSTRUCTIONS', 'permissions instructions', 'permissions_instructions',
@@ -222,7 +222,15 @@ function buildItems(messages: readonly HistoryMessage[], cwd: string | undefined
   let openTool: ChatItem | null = null;
   let using: ModelInUse | null = null;
   let turnStart: number | null = null;
+  const made = new Map<string, number>();
   messages.forEach((message, index) => {
+    if (message.row) {
+      const at = made.get(message.row.id);
+      if (at !== undefined) { items[at] = { ...message.row, seq: items[at].seq }; return; }
+      made.set(message.row.id, items.length);
+      items.push({ ...message.row, seq: index });
+      return;
+    }
     const base = { id: message.id, createdAt: message.time ?? 0, seq: index, streaming: false };
     if (message.model) {
       const next: ModelInUse = { model: message.model, effort: message.effort ?? using?.effort };

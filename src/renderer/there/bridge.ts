@@ -2,6 +2,7 @@ import type { FileReadResult, FileStatResult, IpcApi } from '../../shared/types'
 import { SWARM_CALLS, type SwarmCall } from '../lib/remote-swarm-model';
 import type { SwarmKnowledgeFile } from '../lib/swarm/types';
 import { UNKNOWN, ask, callThere, host, older, own, said } from './link';
+import { readTalk } from './older-talk';
 
 type Listener = (...args: unknown[]) => void;
 type Call = (...args: any[]) => unknown;
@@ -121,6 +122,7 @@ const own_: Record<string, Call> = {
     held.set(same(path), { data, at: Date.now() });
     return { success: true };
   },
+  providerHistoryRead: async (input: { id?: string; cursor?: string }) => (await readTalk(String(input.id), input.cursor)) ?? there('providerHistoryRead')(input),
   swarmHistory: async (op: string, input: unknown) => (op === 'messages' || op === 'message' ? there('swarmHistory')(op, input) : { ok: true }),
   pickerListFolders: async (path: string) => own(await host.folders.list(path || '~')),
   getPlaces: async () => own(await host.folders.places()),

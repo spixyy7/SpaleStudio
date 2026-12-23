@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { SshComputer } from '../../lib/ssh-computers';
 import { planSpaceEdit, type LiveShell } from '../../lib/space-edit-plan';
+import { versionFrom } from '../../lib/other-spaces';
 import { foldersOn, rememberFolderOn } from '../../lib/space-on-computer';
 import { POWERSHELL_BUCKET } from '../../lib/powershell';
 import { rememberSkipPermissions, rememberSpaceApproval, rememberedSkipPermissions, rememberedSpaceApproval } from '../../lib/skip-permissions-memory';
@@ -17,8 +18,7 @@ const shellOf = (session: ThereSession): LiveShell => ({ id: session.id, ...(ses
 
 /** From this release on the other side renames its SpaleSpace, brings it to the front and starts an agent with the permissions asked for. */
 export function canEditFully(version: string | undefined): boolean {
-  const [major = 0, minor = 0, patch = 0] = (version ?? '').split('.').map((part) => parseInt(part, 10) || 0);
-  return major !== 1 ? major > 1 : minor !== 8 ? minor > 8 : patch >= 96;
+  return versionFrom(version, 1, 8, 96);
 }
 
 /** The same menu as Edit SpaleSpace, for one that is open on another computer: its terminals are opened and closed there. */

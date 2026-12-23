@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronRight, Laptop, Maximize2, Monitor, Plus, RefreshCw } from 'lucide-react';
 import type { OtherShell, OtherSpace } from '../../../shared/types';
-import { keptComputer, lookForOtherSpaces, openThere, shownComputers, useOtherSpaces, type ShownComputer } from '../../lib/other-spaces';
+import { keptComputer, lookForOtherSpaces, openThere, shownComputers, spaceTitle, useOtherSpaces, type ShownComputer } from '../../lib/other-spaces';
 import { newSpaceOn } from '../../lib/space-on-computer';
 import { useSshComputers } from '../../stores/ssh-computers-store';
 import { useRemoteStudio } from '../../stores/remote-studio-store';
@@ -87,13 +87,14 @@ const SpaceThere: React.FC<{ computer: ShownComputer; space: OtherSpace; accent:
   const pick = useRemoteStudio((s) => s.pick);
   const shells = shellsOf(space);
   const show = () => void openThere(computer, space);
+  const title = space.swarm ? space.name : spaceTitle(space, shells.length, computer.version);
   return (
     <div className="sb-entry" style={{ ['--ws-accent' as string]: accent } as React.CSSProperties}>
       <div role="listitem" className={`sb-row sb-elsewhere${shown ? ' is-active' : ''}`} tabIndex={0} aria-current={shown ? 'true' : undefined}
-        title={`${space.name}\nOpen on ${computer.name} · ${counted(shells.length)}`} onClick={show}
+        title={`${title}\nOpen on ${computer.name} · ${counted(shells.length)}`} onClick={show}
         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(); } }}>
         <span className="sb-row-icon" aria-hidden="true"><KindMark kind={space.swarm ? 'swarm' : 'space'} size={15} /></span>
-        <span className="sb-row-label">{space.name}</span>
+        <span className="sb-row-label">{title}</span>
         {!open && shells.length > 0 && <Crew kinds={shells.map((one) => openMarkKind(one.cli))} title={counted(shells.length)} />}
         {open && shells.length > 1 && <span className="sb-badge sb-badge--count" title={counted(shells.length)}>{shells.length}</span>}
         {shells.length > 0 && (

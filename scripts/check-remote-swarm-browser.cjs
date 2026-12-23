@@ -19,7 +19,7 @@ void inBrowser({ name: 'remote-swarm', port: 5296, module: module_, viewport: [1
   const did = (name) => `__fixture.harbour.did.some(d=>d[0]===${JSON.stringify(name)})`;
   const tab = (name) => evaluate(`(()=>{const n=__fixture.all('.ssv-views [role=tab]').find(n=>n.textContent.replace(/\\d+$/,'').trim()===${JSON.stringify(name)});n?.click();return !!n})()`);
 
-  await check('Opened here, it is opened there too, so its agents and their mail go on', `${did('attach')}||${said}`);
+  await check('Opened here, it is opened there too, so its agents and their mail go on, and none of them is started', `(()=>{const d=__fixture.harbour.did.find(d=>d[0]==='attach');return (d&&d[1]==='coral'&&d[2]?.resumeSessions===false&&!__fixture.harbour.did.some(d=>/^(launchAgents|resumeMission|reengage)$/.test(d[0])))||${said}})()`);
   await tab('Chat');
   await settle(`__fixture.text('.there-main').includes('Take the list of boats first.')`);
   const wait = `(async()=>{const f=__fixture,t=performance.now();f.harbour.say('coral',9,2,'The boats are on the page now.');for(;;){if(f.text('.there-main').includes('The boats are on the page now.'))return Math.round(performance.now()-t);if(performance.now()-t>5000)return 5000;await new Promise(r=>setTimeout(r,10));}})()`;
@@ -48,6 +48,16 @@ void inBrowser({ name: 'remote-swarm', port: 5296, module: module_, viewport: [1
   await settle(`__fixture.all('.terminal-panel').length===2&&__fixture.all('.xterm-rows').some(n=>n.textContent.includes('Coordinator there'))`, 8000);
   await delay(400);
   await check('Its terminals stand in the same tiles, with what is on their screens there', `(()=>{const t=__fixture.all('.terminal-panel').map(n=>n.dataset.session+': '+n.querySelector('.xterm-rows')?.textContent.trim().slice(0,40));return (t.length===2&&t.some(x=>x.includes('Coordinator there'))&&t.some(x=>x.includes('Builder there')))||JSON.stringify(t)})()`);
+  const size = (id) => `(()=>{const t=__fixture.harbour.terms['${id}'];return t.cols+'x'+t.rows})()`;
+  const fills = (id) => `(()=>{const box=__fixture.one('.terminal-panel[data-session=${id}] .rst-term-box'),s=box.querySelector('.xterm-screen');return {wide:s.offsetWidth/box.clientWidth,high:s.offsetHeight/box.clientHeight,letters:parseFloat(getComputedStyle(box.querySelector('.xterm-rows')).fontSize)}})()`;
+  await settle(`(()=>{const f=${fills('coral-s1')};return ${size('coral-s1')}!=='80x20'&&f.high>0.9&&f.letters>=12})()`, 6000);
+  await delay(700);
+  await check('A terminal there takes the size of its tile here, so it fills the tile with letters of the usual size', `(()=>{const f=${fills('coral-s1')};return (f.wide>0.9&&f.wide<=1.001&&f.high>0.9&&f.high<=1.001&&f.letters>=12&&__fixture.harbour.native.some(n=>n[0]==='terminalResize'&&n[1]==='coral-s1'))||JSON.stringify([f,${size('coral-s1')}])})()`);
+  await shot('terminals-filled', '.rst');
+  await evaluate(`__fixture.harbour.lent.takeSizeBack('coral-s1');true`);
+  await settle(`${size('coral-s1')}==='80x20'`);
+  await delay(2200);
+  await check('Used there, it goes back to its size there, and its letters here take the size at which all of it fits the tile', `(()=>{const f=${fills('coral-s1')};return (${size('coral-s1')}==='80x20'&&f.letters>=7&&Math.max(f.wide,f.high)>0.9&&Math.max(f.wide,f.high)<=1.001)||JSON.stringify([f,${size('coral-s1')}])})()`);
   await shot('terminals', '.rst');
   await evaluate(`__fixture.harbour.print('coral-s1','\\r\\n  Now the harbour lights.');true`);
   await check('What a terminal there prints is here as it is printed', `(async()=>{for(let i=0;i<40;i++){if(__fixture.all('.terminal-panel[data-session=coral-s1] .xterm-rows').some(n=>n.textContent.includes('Now the harbour lights')))return true;await new Promise(r=>setTimeout(r,25));}return __fixture.text('.terminal-panel[data-session=coral-s1] .xterm-rows').slice(0,300)})()`);
@@ -89,6 +99,25 @@ void inBrowser({ name: 'remote-swarm', port: 5296, module: module_, viewport: [1
   await settle(`!__fixture.one('.tile-ask')`);
   await check('Answered there, it goes away here', `!__fixture.one('.tile-ask')`);
   await evaluate(`__fixture.all('.ssv-pair button')[0].click();true`);
+  const chats = `__fixture.all('.terminal-gui-layer:not([hidden]) .tile-chat').length`;
+  const seenAs = (view) => evaluate(`(()=>{const h=__fixture.harbour,chat=${JSON.stringify(view)}==='chat';h.change('coral',r=>({...r,agentView:chat?'chat':'terminal'}));h.terminals.setState(s=>({sessions:s.sessions.map(one=>({...one,guiMode:chat}))}));return true})()`);
+  await settle(`${chats}===0`);
+  await seenAs('chat');
+  await settle(`${chats}===2`, 6000);
+  await check('Turned to chats there, its agents are chats here too', `${chats}===2||${chats}`);
+  await seenAs('terminal');
+  await settle(`${chats}===0`, 6000);
+  await check('And terminals again when they are there', `${chats}===0||${chats}`);
+  await evaluate(`__fixture.all('.ssv-pair button')[1].click();true`);
+  await settle(`${chats}===2`, 6000);
+  await evaluate(`__fixture.open({kind:'swarm'})`);
+  await settle(`__fixture.text('.ssv-name-text')!=='coral'`, 6000);
+  await evaluate(`__fixture.open({kind:'swarm',id:'coral'})`);
+  await settle(`__fixture.text('.ssv-name-text')==='coral'`, 6000);
+  await delay(500);
+  await check('Entered again, it stands as it does there, not as it was left here', `(__fixture.all('.terminal-panel').length===2&&${chats}===0)||JSON.stringify([__fixture.all('.terminal-panel').length,${chats}])`);
+  await evaluate(`__fixture.all('.ssv-pair button')[0].click();true`);
+  await settle(`__fixture.all('.terminal-panel').some(n=>n.getClientRects().length)`, 6000);
 
   await evaluate(`(()=>{const b=__fixture.button('Focus','.ssv-tools');b?.click();return !!b})()`);
   await settle(`!!__fixture.one('.right-panel[data-collapsed=false] .rp-view[data-view=editor]')`, 8000);
@@ -146,4 +175,9 @@ void inBrowser({ name: 'remote-swarm', port: 5296, module: module_, viewport: [1
   await evaluate(`__fixture.page.getState().go({kind:'swarm'});true`);
   await settle(`__fixture.all('.there-main button').some(b=>b.textContent.trim()==='Delete')`);
   await check('The Swarms tab leads back to the chooser', `__fixture.text('.there-main').includes('Saved swarms')`);
+  await evaluate(`(()=>{const h=__fixture.harbour;h.did.length=0;h.change('coral',r=>({...r,agentView:'chat'}));return true})()`);
+  await evaluate(`__fixture.open({kind:'swarm',id:'reef'})`);
+  await settle(`__fixture.text('.ssv-name-text')==='reef'`, 8000);
+  await delay(900);
+  await check('A Swarm that is stopped there stays stopped when it is opened here', `(!__fixture.harbour.did.some(d=>/^(attach|launchAgents|resumeMission|reengage|resumeWatchers)$/.test(d[0])))||${said}`);
 } });

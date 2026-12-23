@@ -160,6 +160,13 @@ size of its tile (`geometries` in `terminal/TerminalPanel.tsx`), and a view buil
 the size it was last fitted to (`fittedSizes`). Resizing a process makes its agent draw its whole screen again, so every
 needless resize is seen as tiles jumping. `scripts/check-chat-tabs-terminal-size-browser.cjs` holds this.
 
+One resize comes from outside: a terminal shown on another computer takes the size of its tile there, so that it fills
+it (`lib/lent-size.ts`, `terminal.watch` with `cols` and `rows`). While it is lent nothing fits it here, and its tile shows
+all of it scaled down. A press or a key in it here gives it its own size back at once, and so does the end of the
+watching. The page there asks only for a terminal that is seen, not for one behind its chat, and where the terminal keeps
+its size (an older SpaleStudio, or one used there now) its letters grow or shrink until it fills the tile
+(`workspace/RemoteTiles.tsx`).
+
 ## A terminal comes back with what it held
 
 After the app is closed and opened again, a terminal holds what it held: the same agent, the same conversation, in
@@ -318,6 +325,12 @@ wizard or list for it:
   and the same menu for editing (`workspace/RemoteSpaceEditor.tsx`), which opens and closes terminals there through the
   protocol. That SpaleStudio opens a terminal only in the SpaleSpace on its screen, so the menu brings it to the front
   there first (`workspaces.show`). Going to anything of this computer leaves the page.
+- A SpaleSpace that is open there and not started yet shows here what a new one shows: "New SpaleSpace" and the saved ones
+  of that computer (`workspace/RemoteSpaceStart.tsx`, the same view as `workspace/SpaceChooser.tsx`). What is started from it
+  runs in the SpaleStudio there, by the setup of that SpaleSpace (`lib/space-setups.ts`, `workspaces.start`), never as ssh
+  tiles of this computer, and stays the same row there and here. An older SpaleStudio does not say that one is not started:
+  an empty one without a name of its own is taken for it. It also gives a started one a new id, so the page finds it again
+  by its terminals (`movedTo` in `lib/other-spaces.ts`).
 - A SpaleSpace of this computer that runs on another one stands under that one in the sidebar from the first moment: by
   the computer of its setup (`SpaceStage.computer`), of its launch (`SpaceLaunch.computer`), of its tiles (`session.ssh`),
   or the one it ran on last (`spaceHomes`). Never by the ssh seen running alone: that is known only seconds later.
@@ -334,10 +347,15 @@ wizard or list for it:
   `lib/remote-swarm.ts`. So a change to SpaleSwarm is there at once, except: a new method of `swarmController` or a new call
   of `window.spalestudio` that SpaleSwarm uses must be added to `SWARM_OPS` or `SWARM_CALLS` (`lib/remote-swarm-model.ts`) and
   to its table in `lib/remote-swarm.ts`, with a check of its arguments. The types fail until both have it.
+- Looking at another computer changes nothing about what runs there. A Swarm that is stopped stays stopped when it is
+  opened here, one that runs is shown at once with no "Restoring agent history", and every time it is entered its agents
+  stand as chats or as terminals as they do there. A SpaleStudio before 1.8.106 is read through its older methods
+  (`there/older.ts`): its agents' conversations come from `session.transcript` (`there/older-talk.ts`), and it does not say
+  whether they stand as chats.
 - The SpaleStudio there may be older. What it cannot do is left out of the menu with the reason (`canEditFully`), never
   offered and ignored.
 
-`scripts/check-remote-page-browser.cjs` holds this, `scripts/check-remote-chat-browser.cjs` its chats, `scripts/check-remote-swarm-browser.cjs`,
+`scripts/check-remote-page-browser.cjs` holds this, `scripts/check-remote-space-start-browser.cjs` the one not started yet, `scripts/check-remote-chat-browser.cjs` its chats, `scripts/check-remote-swarm-browser.cjs`,
 `scripts/check-remote-swarm-older-browser.cjs` and `scripts/check-remote-swarm.ts` its Swarms, and `scripts/check-other-spaces-browser.cjs` the sidebar. The Browser
 (`browser.css`) and the sidebar both name their classes `sb-…`, and the Browser's styles come in only once it is opened:
 take a name neither has yet.

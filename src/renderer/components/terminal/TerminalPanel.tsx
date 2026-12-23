@@ -70,6 +70,7 @@ import { pickFolder } from '../common/FolderPicker';
 import { TileMemoryNote } from '../swarm/MemoryNoteCard';
 import { jiggleColumns, ptyGeometry } from '../../lib/witness-probe';
 import { resizePty } from '../../lib/pty-resize';
+import { lentSize, onLentSize, takeSizeBack } from '../../lib/lent-size';
 import { followTerminalTail, showTerminalTail, tailMouseReport, terminalAtTail } from '../../lib/terminal-tail';
 import { PTY_HOST } from '../../lib/pty-host';
 import { writeTerminal } from '../../lib/terminal-input';
@@ -87,6 +88,7 @@ import { pasteOverSsh } from '../../lib/ssh-upload';
 import { cursorPlace, typedLineVerdict, type LineStart } from '../../lib/typed-secret';
 
 const REMOTE_RESIZE_SETTLE_MS = 350;
+const LENT_SCROLLBAR_PX = 15;
 
 const TileChat = React.lazy(() => import('./TileChat').then(module => ({ default: module.TileChat })));
 
@@ -143,9 +145,27 @@ const fittedSizes = new Map<string, { cols: number; rows: number }>();
  */
 const geometries = new WeakMap<Terminal, { session: string; held: () => boolean }>();
 
+function showLentTerminal(term: Terminal, container: HTMLElement | null, lent: boolean): void {
+  const { element } = term;
+  if (!element) return;
+  if (!lent) {
+    if (element.dataset.lent) { delete element.dataset.lent; Object.assign(element.style, { width: '', height: '', transform: '', transformOrigin: '' }); }
+    return;
+  }
+  const screen = element.querySelector<HTMLElement>('.xterm-screen');
+  if (!container?.clientWidth || !container.clientHeight || !screen?.offsetWidth || !screen.offsetHeight) return;
+  const width = screen.offsetWidth + LENT_SCROLLBAR_PX;
+  const height = screen.offsetHeight;
+  const scale = Math.min(1, container.clientWidth / width, container.clientHeight / height);
+  element.dataset.lent = 'true';
+  Object.assign(element.style, { width: `${width}px`, height: `${height}px`, transform: `scale(${scale})`, transformOrigin: '0 0' });
+}
+
 function fitTerminalViewport(term: Terminal, addon: FitAddon | null, container: HTMLElement | null): void {
   const geometry = geometries.get(term);
-  if (geometry?.held()) return;
+  const lent = !!geometry && !!lentSize(geometry.session);
+  showLentTerminal(term, container, lent);
+  if (lent || geometry?.held()) return;
   const rect = container?.getBoundingClientRect();
   if (!addon || !rect || rect.width <= 0 || rect.height <= 0) return;
   const proposed = addon.proposeDimensions();
@@ -523,7 +543,7 @@ const TerminalPanelContent: React.FC<TerminalPanelProps> = ({
     viewportReady.current = false;
 
     const effectiveFontSize = terminalPaneFontSize(settings.terminal.fontSize, containerRef.current.clientWidth);
-    const knownSize = liveSession.isActive ? fittedSizes.get(session.id) : undefined;
+    const knownSize = liveSession.isActive ? lentSize(session.id) ?? fittedSizes.get(session.id) : undefined;
     const term = new Terminal({
       ...(knownSize ? { cols: knownSize.cols, rows: knownSize.rows } : {}),
       fontFamily: settings.terminal.fontFamily,
@@ -1832,6 +1852,25 @@ const TerminalPanelContent: React.FC<TerminalPanelProps> = ({
   }, [fontFamily, fontSize, lineHeight, cursorStyle, cursorBlink, scrollback, session.id,
     lowCpu, retention, resourceSnapshot?.settings.backgroundScrollback]);
 
+
+  useEffect(() => {
+    const host = containerRef.current;
+    const back = (event: Event) => { if (event.isTrusted) takeSizeBack(session.id); };
+    host?.addEventListener('pointerdown', back, true);
+    host?.addEventListener('keydown', back, true);
+    const off = onLentSize((id) => {
+      if (id !== session.id) return;
+      const refit = () => {
+        const term = termRef.current;
+        if (!term) return;
+        try { fitTerminalViewport(term, fitAddonRef.current, containerRef.current); } catch { return; }
+        if (!lentSize(id)) resizeLivePty(term.cols, term.rows);
+      };
+      refit();
+      requestAnimationFrame(refit);
+    });
+    return () => { host?.removeEventListener('pointerdown', back, true); host?.removeEventListener('keydown', back, true); off(); };
+  }, [session.id, resizeLivePty]);
 
   useEffect(() => {
     if (visible && isFocused && termRef.current && fitAddonRef.current) {
