@@ -16,18 +16,10 @@
 .rst-crumbs button:hover { color: var(--text-primary); }
 .rst-phase { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.2; color: var(--text-tertiary); }
 .rst-phase.is-failed { color: var(--danger); }
-.rst-views { flex: none; display: flex; gap: 2px; padding: 2px; border: 1px solid var(--border-secondary); border-radius: 9px; background: var(--bg-primary); }
-.rst-views button {
-  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: none;
-  color: var(--text-tertiary); font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
-}
-.rst-views button:hover { color: var(--text-primary); }
-.rst-views button.is-on { background: var(--bg-tertiary); color: var(--text-primary); }
-.rst-views button:focus-visible, .rst-btn:focus-visible, .rst-icon:focus-visible, .rst-crumbs button:focus-visible { outline: none; box-shadow: var(--ring); }
+.rst-btn:focus-visible, .rst-icon:focus-visible, .rst-crumbs button:focus-visible { outline: none; box-shadow: var(--ring); }
 .rst-acts { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; }
 .rst-icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--text-tertiary); cursor: pointer; }
 .rst-icon:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
-@container rst (max-width: 980px) { .rst-views button span { display: none; } .rst-views button { padding: 0 9px; } }
 @container rst (max-width: 620px) { .rst-acts .rst-btn span { display: none; } .rst-phase { display: none; } }
 .rst-error { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 8px 14px; font-size: 12.5px; line-height: 1.45; color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, transparent); border-bottom: 1px solid var(--border-secondary); }
 .rst-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }

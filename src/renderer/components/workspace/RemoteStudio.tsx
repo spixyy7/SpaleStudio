@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AppWindow, ChevronRight, MessagesSquare, Monitor, Plus, RefreshCw, SlidersHorizontal, SquareTerminal, Users, X } from 'lucide-react';
+import { ChevronRight, Plus, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import type { SshComputer } from '../../lib/ssh-computers';
 import type { OtherSpace } from '../../../shared/types';
 import { useRemoteStudio, type RemotePick } from '../../stores/remote-studio-store';
@@ -45,14 +45,6 @@ export const RemoteStudio: React.FC = () => {
   const page = <RemoteStudioPage key={computer.id} computer={computer} floating={!host} />;
   return host ? createPortal(page, host) : page;
 };
-
-const VIEWS: Array<{ id: string; label: string; icon: React.ReactNode; pick: RemotePick; on: (pick: RemotePick) => boolean }> = [
-  { id: 'terminals', label: 'Terminals', icon: <SquareTerminal size={14} />, pick: { kind: 'terminals' }, on: (p) => p.kind === 'terminals' },
-  { id: 'swarms', label: 'Swarms', icon: <Users size={14} />, pick: { kind: 'swarm' }, on: (p) => p.kind === 'swarm' || (p.kind === 'new' && p.what === 'swarm') },
-  { id: 'chats', label: 'Chats', icon: <MessagesSquare size={14} />, pick: { kind: 'chat' }, on: (p) => p.kind === 'chat' || (p.kind === 'new' && p.what === 'chat') },
-  { id: 'programs', label: 'Programs', icon: <AppWindow size={14} />, pick: { kind: 'desk', what: 'programs' }, on: (p) => p.kind === 'desk' && p.what === 'programs' },
-  { id: 'screen', label: 'Screen', icon: <Monitor size={14} />, pick: { kind: 'desk', what: 'screen' }, on: (p) => p.kind === 'desk' && p.what === 'screen' },
-];
 
 const READ_AGAIN_MS = 300;
 const WATCH_RENEW_MS = 20_000;
@@ -207,6 +199,7 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
   /** Its chats are SpaleChat itself, so they have no head of their own: the sidebar and Escape lead away. */
   const chatting = pick.kind === 'chat' || (pick.kind === 'new' && pick.what === 'chat');
   const swarming = pick.kind === 'swarm' || (pick.kind === 'new' && pick.what === 'swarm');
+  const place = pick.kind === 'desk' ? (pick.what === 'programs' ? 'Programs' : 'Screen') : swarming ? 'Swarms' : space ? title : null;
   const swarmsOpened = useRef(false);
   if (swarming) swarmsOpened.current = true;
   const onSwarm = useCallback((next: RemotePick) => {
@@ -221,19 +214,14 @@ const RemoteStudioPage: React.FC<{ computer: SshComputer; floating: boolean }> =
       {!chatting && <header className="rst-hd">
         <ComputerMark state={phase === 'ready' ? 'on' : phase === 'connecting' ? 'asking' : 'off'} />
         <div className="rst-title">
-          {space && pick.kind === 'terminals' ? (
+          {place ? (
             <span className="rst-crumbs">
               <button type="button" onClick={everySpace} title={`Everything on ${computer.name}`}>{computer.name}</button>
               <ChevronRight size={13} aria-hidden="true" />
-              <b title={title}>{title}</b>
+              <b title={place}>{place}</b>
             </span>
           ) : <b>{computer.name}</b>}
           <span className={`rst-phase is-${phase}`}>{phase === 'connecting' ? 'Connecting… (it opens there if it is closed)' : phase === 'ready' ? (told?.version ? `Connected · SpaleStudio ${told.version}` : 'Connected') : 'Not connected'}</span>
-        </div>
-        <div className="rst-views" role="tablist" aria-label={`What to show of ${computer.name}`}>
-          {VIEWS.map((view) => (
-            <button key={view.id} type="button" role="tab" aria-selected={view.on(pick)} className={view.on(pick) ? 'is-on' : ''} title={view.label} aria-label={view.label} onClick={() => go(view.pick)}>{view.icon}<span>{view.label}</span></button>
-          ))}
         </div>
         <div className="rst-acts">
           {space && pick.kind === 'terminals' && !(fresh && startsSpacesThere(told?.version)) && (

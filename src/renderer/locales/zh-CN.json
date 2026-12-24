@@ -9308,7 +9308,6 @@
   "Asking {0} for this folder…": "正在向 {0} 读取此文件夹…",
   "On {0}, over ssh": "位于 {0}，通过 ssh",
   "{0}\nOpen on {1} · {2}": "{0}\n在 {1} 上打开 · {2}",
-  "Open {0}: its terminals, Swarms, chats, programs and screen": "打开 {0}：其终端、蜂群、聊天、程序和屏幕",
   "Ask {0} again": "再次询问 {0}",
   "New SpaleSpace on {0}": "在 {0} 上新建 SpaleSpace",
   "Off or out of reach": "已关机或无法连接",
@@ -9332,7 +9331,6 @@
   "Closing {0} of {1}…": "正在关闭第 {0} 个，共 {1} 个…",
   "Everything on {0}": "{0} 上的全部内容",
   "Connected · SpaleStudio {0}": "已连接 · SpaleStudio {0}",
-  "What to show of {0}": "显示 {0} 的哪些内容",
   "Name, shells and agents of this SpaleSpace": "此 SpaleSpace 的名称、shell 和智能体",
   "Back to this computer": "返回这台电脑",
   "Reaching {0}…": "正在连接 {0}…",
@@ -9504,6 +9502,19 @@
   "Install another agent": "安装其他智能体",
   "Could not update {0}: {1}": "无法更新 {0}：{1}",
   "{0} is updated to {1}": "{0} 已更新到 {1}",
-  "{0} live chats{1}{2}": "{0} 个进行中的聊天{1}{2}"
+  "{0} live chats{1}{2}": "{0} 个进行中的聊天{1}{2}",
+  "Open {0}: all its terminals": "打开 {0}：它的所有终端",
+  "More on {0}": "{0} 的更多内容",
+  "{0} on {1} stays open. {2}": "{1} 上的 {0} 仍保持打开。{2}",
+  "Close all workspaces on {0}": "关闭 {0} 上的所有工作区",
+  "Close {0} open workspace{1} on {2} and stop their agents, terminals, and other processes? Saved workspaces and history are kept.": "关闭 {2} 上 {0} 个已打开的工作区，并停止其中的智能体、终端和其他进程？已保存的工作区和历史会保留。",
+  "{0} of {1} on {2} stay open. {3}": "{2} 上的 {1} 个中有 {0} 个仍保持打开。{3}",
+  "Close SpaleSpace on {0}": "关闭 {0} 上的 SpaleSpace",
+  "Close swarm on {0}": "关闭 {0} 上的蜂群",
+  "Needs SpaleStudio {0} on {1}": "{1} 上需要 SpaleStudio {0}",
+  "That SpaleSpace is not open here any more.": "该 SpaleSpace 在这里已不再打开。",
+  "A file in that SpaleSpace is not saved. Save it on that computer first.": "该 SpaleSpace 中有文件尚未保存。请先在那台电脑上保存。",
+  "What runs in it is still being ended on that computer.": "其中运行的内容仍在那台电脑上结束。",
+  "Something in it could not be ended on that computer.": "其中有内容无法在那台电脑上结束。"
  }
 }

@@ -1259,6 +1259,9 @@ body[data-sidebar-resizing] {
 .sb-menu-item.is-danger { color: var(--danger); }
 .sb-menu-item.is-danger:hover,
 .sb-menu-item.is-danger:focus-visible { background: var(--danger-subtle); }
+.sb-menu-item.is-off { height: auto; padding-block: 5px; opacity: 1; color: var(--text-tertiary); cursor: default; }
+.sb-menu-item.is-off:hover { background: none; }
+.sb-menu-why { display: block; margin-top: 1px; font-size: 11px; line-height: 1.35; color: var(--text-secondary); }
 .sb-menu.is-start { min-width: 356px; padding: 6px; }
 .sb-start-title {
   display: flex;

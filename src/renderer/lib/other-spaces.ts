@@ -118,6 +118,10 @@ export function forgetChat(computerId: string, chatId: string): void {
   useOtherSpaces.setState((s) => ({ computers: s.computers.map((one) => (one.id === computerId ? { ...one, chats: one.chats?.filter((chat) => chat.id !== chatId) } : one)) }));
 }
 
+export function forgetSpace(computerId: string, spaceId: string): void {
+  useOtherSpaces.setState((s) => ({ computers: s.computers.map((one) => (one.id === computerId ? { ...one, spaces: one.spaces.filter((space) => space.id !== spaceId) } : one)) }));
+}
+
 export const showsOtherSpaces = (settings: { otherComputersSpaces?: boolean }): boolean => settings.otherComputersSpaces !== false;
 
 /** A computer as the sidebar has it: what it answered, or that it is being asked for the first time. */

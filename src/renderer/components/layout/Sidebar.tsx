@@ -197,9 +197,10 @@ function migrateRowKeysOnce(entries: readonly OpenEntry[]): void {
 }
 
 
-interface MenuItem {
+export interface MenuItem {
   id: string;
   label: string;
+  offBecause?: string;
   icon?: React.ReactNode;
   shortcut?: string;
   danger?: boolean;
@@ -295,7 +296,8 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({ x, y, items, swatches, start,
               {it.separator && <div className="sb-menu-divider" role="separator" />}
               <button
                 role="menuitem"
-                className={`sb-menu-item${it.danger ? ' is-danger' : ''}`}
+                className={`sb-menu-item${it.danger ? ' is-danger' : ''}${it.offBecause ? ' is-off' : ''}`}
+                disabled={!!it.offBecause}
                 onClick={() => {
                   if (it.id === 'new' && start) { setView('start'); return; }
                   if (it.id === 'colour' && swatches) { setView('colours'); return; }
@@ -304,7 +306,7 @@ const SidebarMenu: React.FC<SidebarMenuProps> = ({ x, y, items, swatches, start,
                 }}
               >
                 {it.icon && <span className="sb-menu-icon">{it.icon}</span>}
-                <span className="sb-menu-label">{it.label}</span>
+                <span className="sb-menu-label">{it.label}{it.offBecause && <span className="sb-menu-why">{it.offBecause}</span>}</span>
                 {it.shortcut && <kbd className="sb-menu-kbd">{it.shortcut}</kbd>}
               </button>
             </React.Fragment>
@@ -384,6 +386,7 @@ interface MenuState {
   x: number;
   y: number;
   forId: string | null;
+  items?: MenuItem[];
   leaving?: boolean;
 }
 
@@ -878,19 +881,23 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, width, onCollapsedC
   const closeRowRef = useRef(closeRow);
   closeRowRef.current = closeRow;
   useEffect(() => {
-    const stillOpen = (workspaceId: string) => useOpenWorkspacesStore.getState().entries.filter((e) => e.workspaceId === workspaceId);
     const onClose = (event: Event) => {
       const request = (event as CustomEvent<CloseWorkspaceRowsRequest>).detail;
       if (!request || request.taken) return;
       request.taken = true;
+      const asked = request.rowKey
+        ? (r: { entryKey: string | null }) => r.entryKey === request.rowKey
+        : (r: { workspaceId?: string | null }) => r.workspaceId === request.workspaceId;
+      const stillOpen = () => useOpenWorkspacesStore.getState().entries
+        .filter((e) => asked({ entryKey: e.key, workspaceId: e.workspaceId }));
       void (async () => {
-        for (const row of rowsRef.current.filter((r) => r.workspaceId === request.workspaceId && r.entryKey)) {
+        for (const row of rowsRef.current.filter((r) => r.entryKey && asked(r))) {
           await closeRowRef.current(row, true);
         }
-        for (const e of stillOpen(request.workspaceId)) {
+        for (const e of stillOpen()) {
           if (!rowsRef.current.some((r) => r.entryKey === e.key)) useOpenWorkspacesStore.getState().close(e.key);
         }
-        request.done(stillOpen(request.workspaceId).length === 0);
+        request.done(stillOpen().length === 0);
       })().catch(() => request.done(false));
     };
     window.addEventListener(CLOSE_WORKSPACE_ROWS_EVENT, onClose);
@@ -1044,7 +1051,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, width, onCollapsedC
       { id: 'delete', label: 'Delete workspace', icon: <Trash2 size={13} />, danger: true, separator: true, onSelect: () => { void deleteWorkspace(r); } },
     ];
   };
-  const menuItems: MenuItem[] = menuRow
+  const menuItems: MenuItem[] = menu?.items ? menu.items : menuRow
     ? rowMenuItems(menuRow)
     : [
         { id: 'new', label: 'New workspace…', icon: <Plus size={13} />, shortcut: newWorkspaceKeys ?? undefined, onSelect: newWorkspace },
@@ -1060,7 +1067,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, width, onCollapsedC
         onPick: (hex) => setColour(menuRow.key, hex),
       }
     : undefined;
-  const menuStart: StartChoices | undefined = menuRow
+  const menuStart: StartChoices | undefined = menuRow || menu?.items
     ? undefined
     : { modes: workModes, onPick: (id) => { const mode = workModes.find(item => item.id === id); if (mode) openSurface(mode.id, { newWorkspace: true }); } };
 
@@ -1142,6 +1149,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, width, onCollapsedC
     return name && computers.some((one) => one.name === name) ? name : null;
   };
   const rowsThere = new Map<string, React.ReactNode[]>();
+  const openMenuThere = useCallback((forId: string, at: { x: number; y: number }, items: MenuItem[]) => {
+    hideRailTip();
+    setMenu({ ...at, forId, items });
+  }, [hideRailTip]);
+  const mineOn = (name: string) => {
+    const mine = ordered.filter((r) => r.entryKey && !isLeaving(r) && underComputer(r) === name);
+    return { count: mine.length, close: async () => { for (const r of mine) await closeRowRef.current(r, true); } };
+  };
   const hereCount = ordered.filter((r) => !isLeaving(r) && !underComputer(r)).length;
 
   return (
@@ -1493,7 +1508,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, width, onCollapsedC
             rowsThere.set(under, [...(rowsThere.get(under) ?? []), whole]);
             return null;
            })}
-        {othersOn && <OtherComputers computers={computers} collapsed={collapsed} accents={WORKSPACE_ACCENTS} mine={rowsThere} onTip={showRailTip} onTipGone={hideRailTip} />}
+        {othersOn && <OtherComputers computers={computers} collapsed={collapsed} accents={WORKSPACE_ACCENTS} mine={rowsThere} mineOn={mineOn} menuFor={menu?.forId ?? null} onMenu={openMenuThere} onTip={showRailTip} onTipGone={hideRailTip} />}
        </div>
 
       <SidebarChats collapsed={collapsed} computers={computers} />
@@ -1515,7 +1530,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ collapsed, width, onCollapsedC
         />
       )}
 
-      {menu && (menu.forId === null || menuRow) && (
+      {menu && (menu.forId === null || menu.items || menuRow) && (
         <SidebarMenu
           key={menu.forId ?? 'header'}
           x={menu.x}

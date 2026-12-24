@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronRight, Laptop, Maximize2, Monitor, Plus, RefreshCw } from 'lucide-react';
+import { AppWindow, ChevronRight, Laptop, Maximize2, MessagesSquare, Monitor, MoreHorizontal, Plus, RefreshCw, Users, X } from 'lucide-react';
 import type { OtherShell, OtherSpace } from '../../../shared/types';
 import { keptComputer, lookForOtherSpaces, openThere, shownComputers, spaceTitle, useOtherSpaces, type ShownComputer } from '../../lib/other-spaces';
 import { newSpaceOn } from '../../lib/space-on-computer';
+import { CLOSES_SPACES_FROM, closeEverySpaceThere, closeSpaceThere, closesSpacesThere, spaceThereKey } from '../../lib/close-space-there';
+import { useClosingWorkspacesStore } from '../../stores/closing-workspaces-store';
+import type { MenuItem } from './Sidebar';
 import { useSshComputers } from '../../stores/ssh-computers-store';
 import { useRemoteStudio } from '../../stores/remote-studio-store';
 import { KindMark } from './home-marks';
@@ -82,17 +85,31 @@ const shellsOf = (space: OtherSpace): OtherShell[] => space.shells ?? space.term
 const counted = (n: number) => (n === 1 ? '1 terminal' : `${n} terminals`);
 const DOING: Record<string, { dot: string; word: string }> = { working: { dot: 'running', word: 'Working' }, asking: { dot: 'asking', word: 'Waiting for you' }, ended: { dot: 'stopped', word: 'Ended' } };
 
-const SpaceThere: React.FC<{ computer: ShownComputer; space: OtherSpace; accent: string; open: boolean; onFold: () => void }> = ({ computer, space, accent, open, onFold }) => {
+type OpenMenu = (key: string, at: { x: number; y: number }, items: MenuItem[]) => void;
+const under = (anchor: HTMLElement) => { const box = anchor.getBoundingClientRect(); return { x: box.left, y: box.bottom + 4 }; };
+const tooOldToClose = (computer: ShownComputer) => (closesSpacesThere(computer.version) ? undefined : `Needs SpaleStudio ${CLOSES_SPACES_FROM} on ${computer.name}`);
+
+const SpaceThere: React.FC<{ computer: ShownComputer; space: OtherSpace; accent: string; open: boolean; onFold: () => void; menuFor: string | null; onMenu: OpenMenu }> = ({ computer, space, accent, open, onFold, menuFor, onMenu }) => {
   const shown = useRemoteStudio((s) => s.computer?.id === computer.id && s.space?.id === space.id);
   const pick = useRemoteStudio((s) => s.pick);
   const shells = shellsOf(space);
   const show = () => void openThere(computer, space);
   const title = space.swarm ? space.name : spaceTitle(space, shells.length, computer.version);
+  const key = spaceThereKey(computer.id, space.id);
+  const openMenu = (at: { x: number; y: number }) => onMenu(key, at, [
+    { id: 'open', label: 'Open', icon: <Maximize2 size={13} />, onSelect: show },
+    { id: 'close', label: 'Close', icon: <X size={13} />, offBecause: tooOldToClose(computer), onSelect: () => { void closeSpaceThere(computer, space.id); } },
+  ]);
   return (
-    <div className="sb-entry" style={{ ['--ws-accent' as string]: accent } as React.CSSProperties}>
-      <div role="listitem" className={`sb-row sb-elsewhere${shown ? ' is-active' : ''}`} tabIndex={0} aria-current={shown ? 'true' : undefined}
+    <div className="sb-entry" data-sidebar-workspace={key} style={{ ['--ws-accent' as string]: accent } as React.CSSProperties}>
+      <div role="listitem" className={`sb-row sb-elsewhere${shown ? ' is-active' : ''}${menuFor === key ? ' has-menu' : ''}`} tabIndex={0} aria-current={shown ? 'true' : undefined}
         title={`${title}\nOpen on ${computer.name} · ${counted(shells.length)}`} onClick={show}
-        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(); } }}>
+        onContextMenu={(e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); }}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(); }
+          else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); openMenu(under(e.currentTarget)); }
+        }}>
         <span className="sb-row-icon" aria-hidden="true"><KindMark kind={space.swarm ? 'swarm' : 'space'} size={15} /></span>
         <span className="sb-row-label">{title}</span>
         {!open && shells.length > 0 && <Crew kinds={shells.map((one) => openMarkKind(one.cli))} title={counted(shells.length)} />}
@@ -102,6 +119,8 @@ const SpaceThere: React.FC<{ computer: ShownComputer; space: OtherSpace; accent:
             aria-label={open ? `Hide what is open in ${space.name}` : `Show what is open in ${space.name}`} title={open ? 'Hide contents' : 'Show contents'}
             onClick={(e) => { e.stopPropagation(); onFold(); }}><ChevronRight size={13} strokeWidth={1.8} aria-hidden="true" /></button>
         )}
+        <button type="button" className="sb-row-more" tabIndex={-1} aria-label={`${title} actions`} aria-haspopup="menu" aria-expanded={menuFor === key} title="Actions"
+          onClick={(e) => { e.stopPropagation(); openMenu(under(e.currentTarget)); }}><MoreHorizontal size={13} /></button>
       </div>
       {open && shells.length > 0 && (
         <div className="sb-sub" role="list" aria-label={`Open in ${space.name}`}>
@@ -132,14 +151,33 @@ export const OtherComputers: React.FC<{
   accents: readonly string[];
   /** The rows of the SpaleSpaces made here whose terminals all run on that computer, by its name. */
   mine: ReadonlyMap<string, React.ReactNode[]>;
+  mineOn: (computer: string) => { count: number; close: () => Promise<void> };
+  menuFor: string | null;
+  onMenu: OpenMenu;
   onTip: (target: HTMLElement, name: string, detail: string | null) => void;
   onTipGone: () => void;
-}> = ({ computers, collapsed, accents, mine, onTip, onTipGone }) => {
+}> = ({ computers: known, collapsed, accents, mine, mineOn, menuFor, onMenu, onTip, onTipGone }) => {
+  const leaving = useClosingWorkspacesStore((s) => s.names);
+  const computers = known.map((one) => ({ ...one, spaces: one.spaces.filter((space) => !(spaceThereKey(one.id, space.id) in leaving)) }));
   const looking = useOtherSpaces((s) => s.looking);
   const onPage = useRemoteStudio((s) => s.computer?.id);
   const spaceOnPage = useRemoteStudio((s) => s.space?.id);
   const [isFolded, fold] = useFolded();
   const makeSpace = async (computer: ShownComputer) => { const saved = await keptComputer(computer); if (saved) { if (isFolded(computer.id)) fold(computer.id); useRemoteStudio.getState().close(); newSpaceOn(saved.id); } };
+  const itemsOf = (computer: ShownComputer): MenuItem[] => {
+    const own = mineOn(computer.name);
+    const pages: MenuItem[] = computer.state !== 'on' ? [] : [
+      { id: 'swarms', label: 'Swarms', icon: <Users size={13} />, onSelect: () => void openThere(computer, null, { kind: 'swarm' }) },
+      { id: 'chats', label: 'Chats', icon: <MessagesSquare size={13} />, onSelect: () => void openThere(computer, null, { kind: 'chat' }) },
+      { id: 'programs', label: 'Programs', icon: <AppWindow size={13} />, onSelect: () => void openThere(computer, null, { kind: 'desk', what: 'programs' }) },
+      { id: 'screen', label: 'Screen', icon: <Monitor size={13} />, onSelect: () => void openThere(computer, null, { kind: 'desk', what: 'screen' }) },
+    ];
+    if (computer.spaces.length + own.count === 0) return pages;
+    return [...pages, { id: 'close-all', label: 'Close all workspaces', icon: <X size={13} />, danger: true, separator: pages.length > 0,
+      offBecause: computer.spaces.length ? tooOldToClose(computer) : undefined, onSelect: () => { void closeEverySpaceThere(computer, own); } }];
+  };
+  const menuKey = (computer: ShownComputer) => `computer:${computer.id}`;
+  const menuOf = (computer: ShownComputer, at: { x: number; y: number }) => { const items = itemsOf(computer); if (items.length) onMenu(menuKey(computer), at, items); };
 
   if (collapsed) {
     return (
@@ -149,6 +187,7 @@ export const OtherComputers: React.FC<{
           const tip = (e: React.SyntheticEvent<HTMLElement>) => onTip(e.currentTarget, computer.name, said);
           return (
             <button key={computer.id} type="button" className={`sb-computer-tile${onPage === computer.id ? ' is-on' : ''}`} data-state={computer.state} aria-label={`${computer.name}: ${said}`}
+              onContextMenu={(e) => { e.preventDefault(); menuOf(computer, { x: e.clientX, y: e.clientY }); }}
               onClick={() => (computer.state === 'on' ? void openThere(computer) : void lookForOtherSpaces(true))} onMouseEnter={tip} onMouseLeave={onTipGone} onFocus={tip} onBlur={onTipGone}>
               <ComputerMark state={computer.state} size={16} />
               {computer.spaces.length > 0 && <span className="sb-computer-count">{computer.spaces.length}</span>}
@@ -168,7 +207,8 @@ export const OtherComputers: React.FC<{
         const on = computer.state === 'on';
         return (
           <div key={computer.id} className="sb-computer-group" role="group" aria-label={`SpaleSpaces on ${computer.name}`}>
-            <div className={`sb-computer is-other${open && many > 0 ? ' is-open' : ''}${onPage === computer.id && !(open && computer.spaces.some((space) => space.id === spaceOnPage)) ? ' is-shown' : ''}`} data-state={computer.state}>
+            <div className={`sb-computer is-other${open && many > 0 ? ' is-open' : ''}${onPage === computer.id && !(open && computer.spaces.some((space) => space.id === spaceOnPage)) ? ' is-shown' : ''}${menuFor === menuKey(computer) ? ' has-menu' : ''}`} data-state={computer.state}
+              onContextMenu={(e) => { e.preventDefault(); menuOf(computer, { x: e.clientX, y: e.clientY }); }}>
               <button type="button" className="sb-computer-fold" aria-expanded={many > 0 ? open : undefined} disabled={many === 0} onClick={() => fold(computer.id)}
                 title={many === 0 ? undefined : open ? `Hide the SpaleSpaces on ${computer.name}` : `Show the SpaleSpaces on ${computer.name}`}>
                 <ComputerMark state={computer.state} />
@@ -180,12 +220,17 @@ export const OtherComputers: React.FC<{
               </button>
               <span className="sb-computer-acts">
                 {on && (
-                  <button type="button" className="sb-head-btn sb-computer-act" title={`Open ${computer.name}: its terminals, Swarms, chats, programs and screen`} aria-label={`Open ${computer.name}`}
+                  <button type="button" className="sb-head-btn sb-computer-act" title={`Open ${computer.name}: all its terminals`} aria-label={`Open ${computer.name}`}
                     onClick={() => void openThere(computer)}><Maximize2 size={12} strokeWidth={2} /></button>
                 )}
                 {!on && computer.state !== 'asking' && (
                   <button type="button" className="sb-head-btn sb-computer-act" title="Ask again" aria-label={`Ask ${computer.name} again`} disabled={looking}
                     onClick={() => void lookForOtherSpaces(true)}><RefreshCw size={12} strokeWidth={2} className={looking ? 'is-turning' : undefined} /></button>
+                )}
+                {itemsOf(computer).length > 0 && (
+                  <button type="button" className="sb-head-btn sb-computer-act" title={`More on ${computer.name}`} aria-label={`${computer.name} actions`}
+                    aria-haspopup="menu" aria-expanded={menuFor === menuKey(computer)}
+                    onClick={(e) => menuOf(computer, under(e.currentTarget))}><MoreHorizontal size={13} /></button>
                 )}
                 {takesSpaces(computer) && (
                   <button type="button" className="sb-head-btn sb-computer-act is-add" title={`New SpaleSpace on ${computer.name}`} aria-label={`New SpaleSpace on ${computer.name}`}
@@ -196,7 +241,7 @@ export const OtherComputers: React.FC<{
             {open && rows}
             {open && computer.spaces.map((space, index) => {
               const key = `${computer.id} ${space.id}`;
-              return <SpaceThere key={space.id} computer={computer} space={space} accent={accents[(rows.length + index + 1) % accents.length]} open={!isFolded(key)} onFold={() => fold(key)} />;
+              return <SpaceThere key={space.id} computer={computer} space={space} accent={accents[(rows.length + index + 1) % accents.length]} open={!isFolded(key)} onFold={() => fold(key)} menuFor={menuFor} onMenu={onMenu} />;
             })}
           </div>
         );

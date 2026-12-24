@@ -93,7 +93,8 @@ void inBrowser({ name: 'remote-page', port: 5292, module: module_, viewport: [12
   await evaluate(press(button('.wed', 'Cancel')));
   await check('Cancelled, nothing is asked of it', `__fixture.did('workspaces.rename').length===${before}`);
 
-  await evaluate(press(button('.rst-views', 'Chats')));
+  await check('Its page has one head and no second row of tabs', `!document.querySelector('.rst [role=tablist]')&&document.querySelectorAll('.rst-hd').length===1`);
+  await evaluate(`__fixture.page.getState().go({kind:'chat'});true`);
   await settle(`document.querySelectorAll('.rst .cth-row').length===2`);
   await evaluate(`__fixture.page.getState().go({kind:'chat',id:'c1'});true`);
   await settle(`document.querySelector('.rst .chat-transcript')?.textContent.includes('The harbour walk')`);
@@ -103,7 +104,6 @@ void inBrowser({ name: 'remote-page', port: 5292, module: module_, viewport: [12
   await evaluate(`__fixture.page.getState().go({kind:'new',what:'swarm'});true`);
   await settle(`!!document.querySelector('.rst-swarm')`);
   await check('Its Swarms are a page of their own, SpaleSwarm itself', `(()=>{const n=document.querySelector('.rst-swarm');return (n?.tagName==='IFRAME'&&n.getAttribute('src')==='./there.html'&&n.spaleThere?.name==='Harbour'&&n.spaleThere.pick()==='new'&&n.getBoundingClientRect().width>900)||String(n?.outerHTML)})()`);
-  await evaluate(press(button('.rst-views', 'Terminals')));
   await evaluate(press(`document.querySelector('.rst-crumbs button')`));
   await settle(`[...document.querySelectorAll('.rst-tile')].some(n=>n.textContent.includes('Sol'))`);
   await check('Its name in the head shows everything open on it', `document.querySelectorAll('.rst-tile').length===__fixture.sessions.length`);

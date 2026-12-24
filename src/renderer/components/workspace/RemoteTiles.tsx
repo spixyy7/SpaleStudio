@@ -195,7 +195,7 @@ export const LiveTerminal: React.FC<{
       parser.forEach((d) => d.dispose());
       webgl?.dispose();
       releaseHold();
-      term.dispose();
+      setTimeout(() => term.dispose());
       termRef.current = null;
     };
   }, [computer, sessionId, call]);

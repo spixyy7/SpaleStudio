@@ -217,7 +217,9 @@ it is disposed. So every page of another computer opened and closed took context
 terminal whose context was dropped drew nothing for 3 s while xterm waited for it: it looked frozen and could not be
 scrolled. Every WebGL addon goes through `attachTerminalWebgl` (`lib/terminal-webgl.ts`), which gives the context back
 when the addon is let go, and turns a terminal to the plain way of drawing as soon as the browser drops its context.
-`scripts/check-remote-page-browser.cjs` holds this.
+A terminal of that page is let go only after xterm's own first step, which xterm never takes back (`workspace/RemoteTiles.tsx`):
+left at once, the page threw an error for every terminal on it.
+`scripts/check-remote-page-browser.cjs` and `scripts/check-other-spaces-browser.cjs` hold this.
 
 The hook scripts are known as ours by what stands in their code (`HOOK_SCRIPT_SIGNS` in `src-tauri/src/agenthooks.rs`),
 never by a comment: one from an older version is replaced, one that is not ours stays. A change of a script keeps its signs.
@@ -343,6 +345,12 @@ wizard or list for it:
   tiles of this computer, and stays the same row there and here. An older SpaleStudio does not say that one is not started:
   an empty one without a name of its own is taken for it. It also gives a started one a new id, so the page finds it again
   by its terminals (`movedTo` in `lib/other-spaces.ts`).
+- A SpaleSpace or Swarm there is closed from the sidebar here as one of this computer is: the same menu ("…" and right-click),
+  the same question, and it is gone from the list and the page at once (`lib/close-space-there.ts`). `workspaces.close` ends it
+  there through `closeRow` of that sidebar (`closeWorkspaceRow` in `lib/delete-workspace.ts`) and asks nothing there; one that
+  does not end comes back with the reason. "Close all workspaces" of a computer closes everything under its name.
+- That page has one head and no row of tabs in it: the owner does not want one. Its Swarms, chats, programs and screen are in the
+  menu of that computer in the sidebar (`itemsOf` in `layout/SidebarComputers.tsx`), and so is anything new it gets.
 - A SpaleSpace of this computer that runs on another one stands under that one in the sidebar from the first moment: by
   the computer of its setup (`SpaceStage.computer`), of its launch (`SpaceLaunch.computer`), of its tiles (`session.ssh`),
   or the one it ran on last (`spaceHomes`). Never by the ssh seen running alone: that is known only seconds later.

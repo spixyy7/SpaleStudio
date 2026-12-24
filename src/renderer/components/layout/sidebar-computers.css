@@ -43,7 +43,7 @@
 .sb-computer-act:not(.is-add) { opacity: 0; }
 /* Under a computer's own name no row has to say again that it is there. */
 .sb-computer-group .sb-sub-ssh { display: none; }
-.sb-computer:is(:hover, :focus-within) .sb-computer-act, .sb-computer[data-state]:not([data-state='on']) .sb-computer-act,
+.sb-computer:is(:hover, :focus-within, .has-menu) .sb-computer-act, .sb-computer[data-state]:not([data-state='on']) .sb-computer-act,
 .sb-chats-of:is(:hover, :focus-within) .sb-computer-act { opacity: 1; }
 .sb-computer-act:disabled { cursor: default; }
 .sb-computer-act .is-turning { animation: sb-chat-turn 1s linear infinite; }

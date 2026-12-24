@@ -5,6 +5,8 @@ import { buildGridLayout, terminalInstances, useTerminalStore } from '../stores/
 import { useNotificationStore, type SpaleNotification } from '../stores/notification-store';
 import { ensureWorkspace, useOpenWorkspacesStore } from '../stores/open-workspaces-store';
 import { useClosingWorkspacesStore } from '../stores/closing-workspaces-store';
+import { closeWorkspaceRow } from './delete-workspace';
+import { hasRightPanelUnsaved } from './right-panel-owners';
 import { spaceNameError, useEnhancedWorkspaceStore } from '../stores/enhanced-workspace-store';
 import { useSwarmStore } from '../stores/swarm-store';
 import { useTerminalRemoteStore } from '../stores/terminal-remote-store';
@@ -66,6 +68,7 @@ const TRANSCRIPT_READ_ROUNDS = 10;
 const PANEL_GRACE_MS = 2_500;
 const CREATE_WAIT_MS = 8_000;
 const SPACE_START_WAIT_MS = 40_000;
+const SPACE_CLOSE_WAIT_MS = 45_000;
 const HEADLESS_COLS = 120;
 const HEADLESS_ROWS = 40;
 const SCREEN_SETTLE_MS = 400;
@@ -661,6 +664,17 @@ export function remoteSessionMethods(helpers: { push: Push; requireFolder: (path
       }
       useOpenWorkspacesStore.getState().rename(row.key, name);
       return { ok: true };
+    },
+
+    'workspaces.close': async (p) => {
+      const wanted = str(p.workspaceId, 200).trim();
+      const row = useOpenWorkspacesStore.getState().entries.find((entry) => entry.key === wanted);
+      if (!row) throw new Error('That SpaleSpace is not open here any more.');
+      if (row.key in useClosingWorkspacesStore.getState().names) return { ok: true };
+      if (hasRightPanelUnsaved(`row:${row.key}`)) throw new Error('A file in that SpaleSpace is not saved. Save it on that computer first.');
+      const closed = await Promise.race([closeWorkspaceRow(row.key), sleep(SPACE_CLOSE_WAIT_MS).then(() => null)]);
+      if (closed || (closed === null && row.key in useClosingWorkspacesStore.getState().names)) return { ok: true };
+      throw new Error(closed === null ? 'What runs in it is still being ended on that computer.' : 'Something in it could not be ended on that computer.');
     },
 
     'workspaces.show': async (p) => {
