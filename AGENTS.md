@@ -194,6 +194,15 @@ not reported is never drawn as done, and a bar never moves on its own. The tile 
 (`replaceTerminalCell`), so nobody's layout is laid out anew, and it is never saved as a terminal.
 `scripts/check-cli-update-tile-browser.cjs` holds this.
 
+## Only what a person typed is a draft
+
+A message sent from a chat waits when the agent's own input line already holds text, so that the two are not sent as
+one. That line is read in one place, `terminalComposerAt` in `lib/agent-session-input.ts`, for every chat, the Swarm and
+the wake-ups of its agents. Text the CLI put there itself is not a draft: Claude Code draws its suggested next message and
+"Press up to edit queued messages" dim, with the cursor before them. The line is looked for from the cursor up to the rule
+over the input box and never past it: xterm marks the full rows Claude Code paints as wrapped, and following those marks
+led to a message sent long before. `scripts/check-composer-draft.ts` holds this.
+
 ## A terminal that cannot be measured is not scrolled
 
 xterm works out the place of its scrollbar from the height of a line. While a tile has no size that height is zero, and
@@ -209,6 +218,9 @@ terminal whose context was dropped drew nothing for 3 s while xterm waited for i
 scrolled. Every WebGL addon goes through `attachTerminalWebgl` (`lib/terminal-webgl.ts`), which gives the context back
 when the addon is let go, and turns a terminal to the plain way of drawing as soon as the browser drops its context.
 `scripts/check-remote-page-browser.cjs` holds this.
+
+The hook scripts are known as ours by what stands in their code (`HOOK_SCRIPT_SIGNS` in `src-tauri/src/agenthooks.rs`),
+never by a comment: one from an older version is replaced, one that is not ours stays. A change of a script keeps its signs.
 
 Hooks are an add-on and may be off, so the conversation is not learned from them alone. For the process the app
 sees as a terminal's agent (`terminal_runtime`), the agent's own files say which conversation it holds: Claude

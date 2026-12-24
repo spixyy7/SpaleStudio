@@ -9,7 +9,8 @@ function load(file, dependencies = {}, meta = { env: {} }) {
   return exports;
 }
 const stop = load('src/renderer/lib/swarm/terminal-operator-stop.ts');
-const continuity = load('src/renderer/lib/swarm/session-continuity.ts');
+const continuity = {};
+new Function('require', 'exports', 'module', require('esbuild').buildSync({ entryPoints: [path.join(repo, 'src/renderer/lib/swarm/session-continuity.ts')], bundle: true, write: false, format: 'cjs', platform: 'node', logLevel: 'silent' }).outputFiles[0].text + ';Object.assign(exports, module.exports);')(require, continuity, {});
 const storage = new Map(); global.sessionStorage = { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) };
 const resourceInput = load('src/renderer/lib/resource-client.ts');
 const insertOwner = load('src/renderer/lib/automation-terminal-insert-owner.ts');

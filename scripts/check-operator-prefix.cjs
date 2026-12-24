@@ -7,7 +7,7 @@ const code=ts.transpileModule('globalThis.methods={'+methods+'};',{compilerOptio
 const a={id:'c',sessionId:'terminal-c',workspaceId:'ws',pid:12,label:'Coordinator 1',agentType:'claude',historyKey:'history-c',status:'idle'};
 const b={...a,id:'b',sessionId:'terminal-b',historyKey:'history-b',label:'Builder 2'};
 const continuity={};
-new Function('exports',ts.transpileModule(fs.readFileSync(path.join(repo,'src/renderer/lib/swarm/session-continuity.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(continuity);
+new Function('require','exports','module',require('esbuild').buildSync({entryPoints:[path.join(repo,'src/renderer/lib/swarm/session-continuity.ts')],bundle:true,write:false,format:'cjs',platform:'node',logLevel:'silent'}).outputFiles[0].text+';Object.assign(exports,module.exports);')(require,continuity,{});
 let sub=false,hold=false;const writes=[],mail=[],timers=[],delays=[],raw=[];
 const state={setAgentStatus(){},updateAgent(){},setMessageDelivery(){},async addMessage(){}};
 const sandbox={console,Map,Set,Date,ownsSwarmTerminal:continuity.ownsSwarmTerminal,terminalComposerHasDraft:()=>false,terminalInstances:new Map(),emitTerminalInput(){},key:label=>label.toLowerCase(),emitSwarmEvent(){},automaticSwarmDeliveryAllowed:()=>true,automaticSwarmProgressAllowed:()=>true,loadSwarmPermissions:async()=>{},useTerminalStore:{getState:()=>({sessions:[a,b].map(agent=>({id:agent.sessionId,workspaceId:agent.workspaceId,cliId:agent.agentType,historyKey:agent.historyKey}))})},OPERATOR_LABEL:'@operator',swarmDebug(){},isRespawnOnMailEnabled:()=>false,operatorStartsStandby:()=>false,

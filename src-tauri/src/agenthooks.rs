@@ -1078,22 +1078,16 @@ pub fn uninstall_all() -> Value {
     json!({ "ok": errors.is_empty(), "error": if errors.is_empty() { Value::Null } else { json!(errors.join(" · ")) } })
 }
 
-fn known_legacy_observation_script(text: &str) -> bool {
-    use sha2::Digest;
-    sha2::Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>() == "bbfcf1e7d7aaf30f89cde877536240b221e457c947e6e33841bac8cf0ff16b65"
-}
+const HOOK_SCRIPT_SIGNS: [&str; 4] = ["SPALE_AGENT_ID", "x-spale-token", "/spale-notify/v1", "notify.json"];
+const CODEX_NOTIFY_CHAIN_SIGNS: [&str; 2] = ["--previous-notify", MARKER_HOOK];
 fn observation_script_configuration() -> crate::addons_hooks::Configuration {
     let path=crate::core::shared_dir().join(MARKER_HOOK);
-    let inspected=crate::addons_hooks::inspect_script(&path,HOOK_SCRIPT_PROTECTED,"SpaleStudio observation shim");
-    if inspected.state=="conflict" && crate::addons_hooks::read_text(&path).ok().flatten().is_some_and(|text|known_legacy_observation_script(&text)) {
-        return crate::addons_hooks::Configuration::outdated();
-    }
-    inspected
+    crate::addons_hooks::inspect_script(&path,HOOK_SCRIPT_PROTECTED,&HOOK_SCRIPT_SIGNS)
 }
 
 pub(crate) fn addon_dependencies(id: &str) -> crate::addons_hooks::Configuration {
     if id=="codex" {
-        let chain=crate::addons_hooks::inspect_script(&codex_notify_chain_path(),CODEX_NOTIFY_CHAIN,"SpaleStudio Codex notify composition");
+        let chain=crate::addons_hooks::inspect_script(&codex_notify_chain_path(),CODEX_NOTIFY_CHAIN,&CODEX_NOTIFY_CHAIN_SIGNS);
         if matches!(chain.state,"conflict"|"error") {return chain;}
     }
     let relay=crate::hooks::addon_relay_configuration();
@@ -1180,7 +1174,7 @@ fn addon_configuration_with_composition(id: &str, compose: bool) -> crate::addon
                 }
             }
         },
-        "opencode" => inspect_script(&opencode_plugin(),&opencode_source(),MARKER),
+        "opencode" => inspect_script(&opencode_plugin(),&opencode_source(),&[MARKER]),
         "antigravity" => inspect_json(&home().join(".gemini/settings.json"),&flat(&[("AfterAgent","stop"),("SessionEnd","session-end")],Some(10_000)),is_ours),
         "cursor" => inspect_json(&home().join(".cursor/hooks.json"),&flat(&[("stop","stop"),("afterAgentResponse","agent-response")],None),is_ours),
         "droid" => inspect_json(&home().join(".factory/settings.json"),&grouped(&[("Stop","stop"),("UserPromptSubmit","user-prompt-submit"),("Notification","notification"),("SessionEnd","session-end")],false),is_ours),
@@ -1197,7 +1191,7 @@ fn addon_configuration_with_composition(id: &str, compose: bool) -> crate::addon
     let relay=crate::hooks::addon_relay_configuration();
     if relay.state != "current" {return relay;}
     if notify_chain {
-        let chain=inspect_script(&codex_notify_chain_path(),CODEX_NOTIFY_CHAIN,"SpaleStudio Codex notify composition").as_dependency();
+        let chain=inspect_script(&codex_notify_chain_path(),CODEX_NOTIFY_CHAIN,&CODEX_NOTIFY_CHAIN_SIGNS).as_dependency();
         if chain.state!="current" {return chain;}
     }
     if matches!(id,"codex"|"kimi"|"opencode") {
@@ -1399,12 +1393,29 @@ mod tests {
     }
 
     #[test]
-    fn codex_notify_composition_legacy_shim_requires_proven_exact_bytes() {
+    fn every_script_of_ours_is_known_as_ours_whatever_version_wrote_it() {
         use super::*;
-        let legacy=include_str!("../tests/fixtures/spale-agent-hook-legacy-20260912.mjs");
-        assert!(known_legacy_observation_script(legacy));
-        assert!(!known_legacy_observation_script(&format!("{legacy}\n// custom change")));
-        assert!(!known_legacy_observation_script(HOOK_SCRIPT));
+        use crate::addons_hooks::{carries_signs, inspect_script};
+        let dir=std::env::temp_dir().join(format!("spale-hook-versions-{}",crate::core::new_uuid()));std::fs::create_dir_all(&dir).unwrap();
+        let path=dir.join(MARKER_HOOK);
+        for older in [
+            include_str!("../tests/fixtures/spale-agent-hook-legacy-20260912.mjs"),
+            include_str!("../tests/fixtures/spale-agent-hook-legacy-20261101.mjs"),
+        ] {
+            std::fs::write(&path,older).unwrap();
+            assert_eq!(inspect_script(&path,HOOK_SCRIPT_PROTECTED,&HOOK_SCRIPT_SIGNS).state,"outdated");
+            assert!(crate::hooks::write_script(&path,HOOK_SCRIPT_PROTECTED));
+            assert_eq!(inspect_script(&path,HOOK_SCRIPT_PROTECTED,&HOOK_SCRIPT_SIGNS).state,"current");
+        }
+        let foreign="#!/usr/bin/env node\nimport { request } from 'node:http';\nrequest({ headers: { token: process.env.MY_TOKEN } }).end();\n";
+        std::fs::write(&path,foreign).unwrap();
+        assert_eq!(inspect_script(&path,HOOK_SCRIPT_PROTECTED,&HOOK_SCRIPT_SIGNS).state,"conflict");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(),foreign);
+        std::fs::remove_dir_all(dir).unwrap();
+        for text in [HOOK_SCRIPT,HOOK_SCRIPT_PROTECTED] {assert!(carries_signs(text,&HOOK_SCRIPT_SIGNS));}
+        assert!(carries_signs(CODEX_NOTIFY_CHAIN,&CODEX_NOTIFY_CHAIN_SIGNS));
+        assert!(!carries_signs(HOOK_SCRIPT,&CODEX_NOTIFY_CHAIN_SIGNS) && !carries_signs(CODEX_NOTIFY_CHAIN,&HOOK_SCRIPT_SIGNS));
+        assert!(carries_signs(&opencode_source(),&[MARKER]));
     }
 
     #[test]

@@ -35,13 +35,16 @@ pub(crate) fn read_text(path:&Path)->Result<Option<String>,String> {
     if bytes.len()>2*1024*1024 {return Err("A hook file is too large to inspect safely.".into());}
     String::from_utf8(bytes).map(Some).map_err(|_|"A hook file is not UTF-8.".into())
 }
-pub(crate) fn inspect_script(path:&Path,expected:&str,marker:&str)->Configuration {
+pub(crate) fn inspect_script(path:&Path,expected:&str,signs:&[&str])->Configuration {
     match read_text(path) {
         Ok(None)=>Configuration::missing(),Err(e)=>Configuration::error(e),
         Ok(Some(text)) if text==expected=>Configuration::current(),
-        Ok(Some(text)) if text.contains(marker)=>Configuration::outdated(),
+        Ok(Some(text)) if carries_signs(&text,signs)=>Configuration::outdated(),
         Ok(Some(_))=>Configuration::conflict("A bundled script path contains a custom file; it was preserved."),
     }
+}
+pub(crate) fn carries_signs(text:&str,signs:&[&str])->bool {
+    !signs.is_empty() && signs.iter().all(|sign|text.contains(sign))
 }
 fn owned_entries(doc:&Value,ours:impl Fn(&Value)->bool)->Result<Value,Configuration> {
     let Some(root)=doc.as_object() else{return Err(Configuration::conflict("The hook configuration is not an object."));};
@@ -258,9 +261,10 @@ mod tests {
     }
     #[test] fn script_proof_requires_exact_bytes_and_preserves_custom_content(){
         let dir=std::env::temp_dir().join(format!("spale-addon-probe-{}",crate::core::new_uuid()));std::fs::create_dir_all(&dir).unwrap();let path=dir.join("relay.mjs");
-        assert_eq!(inspect_script(&path,"spale current","spale").state,"missing");
-        std::fs::write(&path,"spale old").unwrap();assert_eq!(inspect_script(&path,"spale current","spale").state,"outdated");
-        std::fs::write(&path,"custom").unwrap();assert_eq!(inspect_script(&path,"spale current","spale").state,"conflict");assert_eq!(std::fs::read_to_string(&path).unwrap(),"custom");
-        std::fs::write(&path,"spale current").unwrap();assert_eq!(inspect_script(&path,"spale current","spale").state,"current");std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(inspect_script(&path,"spale current",&["spale"]).state,"missing");
+        std::fs::write(&path,"spale old").unwrap();assert_eq!(inspect_script(&path,"spale current",&["spale"]).state,"outdated");
+        assert_eq!(inspect_script(&path,"spale current",&["spale","relay"]).state,"conflict");assert_eq!(inspect_script(&path,"spale current",&[]).state,"conflict");
+        std::fs::write(&path,"custom").unwrap();assert_eq!(inspect_script(&path,"spale current",&["spale"]).state,"conflict");assert_eq!(std::fs::read_to_string(&path).unwrap(),"custom");
+        std::fs::write(&path,"spale current").unwrap();assert_eq!(inspect_script(&path,"spale current",&["spale"]).state,"current");std::fs::remove_dir_all(dir).unwrap();
     }
 }

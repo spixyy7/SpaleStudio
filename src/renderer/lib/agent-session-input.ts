@@ -19,10 +19,9 @@ export function terminalComposerAt(term: Pick<Terminal, 'buffer'> | undefined): 
   if (!term) return null;
   const buffer = term.buffer.active;
   const row = buffer.baseY + buffer.cursorY;
-  let start = row;
-  while (start > buffer.baseY && row - start < 8 && buffer.getLine(start)?.isWrapped) start--;
+  const start = composerStart(buffer, row);
   const first = buffer.getLine(start)?.translateToString(true) ?? '';
-  const marker = first.match(/^[ \t│┃]*[>❯›][ \t]?/) ?? first.match(/^[ \t]*┃[ \t]*/);
+  const marker = first.match(COMPOSER_MARKER) ?? first.match(/^[ \t]*┃[ \t]*/);
   if (!marker) return null;
   let markerLength = marker[0].length;
   if (first[markerLength - 1] === '\u203a' && /^[\u2800-\u28ff]$/u.test(first[markerLength] ?? '')
@@ -35,7 +34,36 @@ export function terminalComposerAt(term: Pick<Terminal, 'buffer'> | undefined): 
   const atStart = start === row && buffer.cursorX <= markerLength;
   const placeholder = /^(?:Ask Codex to do anything|Ask anything(?:\.\.\.)?|Try ["“].+["”]|Implement \{feature\}|Find and fix a bug in @filename|Write tests for @filename|Improve documentation in @filename|Summarize recent commits|Explain this codebase)$/;
   const placeholderText = content.replace(/[\s\u2800-\u28ff]+$/u, '');
-  return { text: atStart && placeholder.test(placeholderText) ? '' : content, ...at };
+  const untyped = atStart && (placeholder.test(placeholderText)
+    || (marker[0].includes('❯') && allDim(buffer.getLine(row), markerLength, first.length)));
+  return { text: untyped ? '' : content, ...at };
+}
+
+const COMPOSER_MARKER = /^[ \t│┃]*[>❯›][ \t\u00a0]?/;
+const COMPOSER_FRAME = /^[─━╭┌]{3}/;
+type ScreenBuffer = Terminal['buffer']['active'];
+
+function composerStart(buffer: ScreenBuffer, row: number): number {
+  const textAt = (line: number) => buffer.getLine(line)?.translateToString(true) ?? '';
+  let start = row;
+  while (start > buffer.baseY && row - start < 8 && buffer.getLine(start)?.isWrapped
+    && !COMPOSER_MARKER.test(textAt(start)) && !COMPOSER_FRAME.test(textAt(start))) start--;
+  if (COMPOSER_MARKER.test(textAt(start))) return start;
+  for (let line = row; line > buffer.baseY && !COMPOSER_FRAME.test(textAt(line)); line--) {
+    if (COMPOSER_MARKER.test(textAt(line)) && COMPOSER_FRAME.test(textAt(line - 1))) return line;
+  }
+  return start;
+}
+
+function allDim(line: ReturnType<ScreenBuffer['getLine']>, from: number, to: number): boolean {
+  let shown = false;
+  for (let at = from; at < to; at++) {
+    const cell = line?.getCell(at);
+    if (!cell?.getChars().trim()) continue;
+    if (!cell.isDim()) return false;
+    shown = true;
+  }
+  return shown;
 }
 
 export class GuiInputRequests {
